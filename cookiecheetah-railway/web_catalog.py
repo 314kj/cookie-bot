@@ -13,7 +13,11 @@ POST /api/admin/category     คำอธิบายหมวด — คนแ�
 POST /api/admin/site         แก้หน้าเว็บ: โลโก้ ปุ่มลัด แบนเนอร์ โปรโมต รูปหมวด ของตกแต่ง สีธีม (multipart + รูป)
 POST /api/admin/donate-item          เพิ่ม/แก้รายการ Donate (multipart + รูป) — แทน /item add · /item edit
 POST /api/admin/donate-item/delete   ลบรายการ Donate
+GET  /season         หน้าซีซัน: รายจ่ายของเซิฟ · เป้าซีซัน · จุดตัดขั้นสมาชิก (คนแก้ร้านเท่านั้น)
+POST /api/admin/season  ตั้งค่าซีซัน / รายจ่าย / เปิด-ปิดซีซัน / บันทึกคืนเงิน — คนแก้ร้านเท่านั้น
+GET  /api/season     ยอดซีซัน + รายจ่ายรายบรรทัด (สาธารณะ) + ขั้นของฉัน (เฉพาะคนล็อกอิน)
 GET  /donate         หน้า Donate (จ่ายบนเว็บ · บอทโพสต์สรุป/สถานะในห้อง Donate บน Discord ให้)
+                     ?classic=1 = หน้าเดิม (ตะกร้าหลายรายการ + แก้รายการ Donate) คนแก้ร้านเท่านั้น
 GET  /api/donate     ออเดอร์ Donate ของฉัน + รายการ
 POST /api/donate/checkout   สั่ง Donate ทั้งตะกร้า → ลิงก์จ่ายเงิน (nonce เดิม = ออเดอร์เดิม ไม่สร้างบิลซ้ำ)
 POST /api/donate/pay        ยืนยัน / จ่ายต่อ / สร้างบิลใหม่ ของออเดอร์ตัวเอง
@@ -46,7 +50,8 @@ from urllib.parse import urlencode
 
 from aiohttp import web
 
-from web_donate import render_donate
+from web_donate import render_donate, render_donate_classic
+from web_season import render_season
 from web_ui import render_page
 
 log = logging.getLogger("cookiebot.web")
@@ -70,7 +75,7 @@ SESSION_COOKIE = "cc_sess"
 OAUTH_COOKIE = "cc_oauth"
 SESSION_DAYS = 7
 AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
-NEXT_PAGES = ("/", "/donate")  # ล็อกอินเสร็จกลับหน้าเดิม (เฉพาะหน้าในนี้ กันพาไปเว็บอื่น)
+NEXT_PAGES = ("/", "/donate", "/season")  # ล็อกอินเสร็จกลับหน้าเดิม (เฉพาะหน้าในนี้ กันพาไปเว็บอื่น)
 LOGIN_NOTICE = {
     "denied": "ยกเลิกการล็อกอินแล้ว",
     "failed": "ล็อกอินไม่สำเร็จ ลองใหม่อีกครั้ง",
@@ -185,12 +190,44 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     async def donate_page(request):
         sess, user, notice, drop = await current_user(request)
         nonce = secrets.token_urlsafe(12)
-        orders = backend.donate_orders(int(user["id"])) if user else []
+        uid = int(user["id"]) if user else 0
+        orders = backend.donate_orders(uid) if uid else []
         admin_items = backend.donate_admin_catalog() if user and user.get("editor") else None
-        page = render_donate(backend.donate_catalog(), backend.donate_meta(), user=user,
-                             csrf=sess["c"] if user else "", login=backend.login_enabled(), notice=notice,
-                             nonce=nonce, orders=orders, enabled=backend.donate_enabled(), admin_items=admin_items)
+        args = dict(user=user, csrf=sess["c"] if user else "", login=backend.login_enabled(), notice=notice,
+                    nonce=nonce, orders=orders, enabled=backend.donate_enabled(), admin_items=admin_items)
+        if admin_items is not None and request.query.get("classic"):
+            # หน้าเดิม — ยังเป็นที่เดียวที่แก้รายการ Donate ได้ (ย้ายให้ที่ T-215)
+            page = render_donate_classic(backend.donate_catalog(), backend.donate_meta(), **args)
+        else:
+            page = render_donate(backend.donate_catalog(), backend.donate_meta(), season=backend.season_public(),
+                                 me=backend.season_me(uid) if uid else None, **args)
         return html_page(page, nonce, drop)
+
+    async def season_page(request):
+        sess, user, notice, drop = await current_user(request)
+        if not user:
+            return redirect("/login?next=/season" if backend.login_enabled() else "/")
+        if not user.get("editor"):
+            return redirect("/")
+        nonce = secrets.token_urlsafe(12)
+        page = render_season(backend.season_state(), dict(backend.page_meta(), donate_on=backend.donate_enabled()),
+                             user=user, csrf=sess["c"], login=backend.login_enabled(), notice=notice, nonce=nonce)
+        return html_page(page, nonce, drop)
+
+    async def admin_season(request):
+        sess, bad = guard(request)
+        if bad:
+            return bad
+        data = await read_json(request)
+        if data is None:
+            return no_store(web.json_response({"ok": False, "error": "bad request"}, status=400))
+        return await run_admin(backend.admin_season(int(sess["u"]), data))
+
+    async def api_season(request):
+        # Pie สั่งเปิดรายจ่ายรายบรรทัดให้คนนอกเห็น (T-213 ข้อ 1 = ข) → ไม่ต้องล็อกอิน
+        # ส่วนของตัวเองยังต้องล็อกอิน (season_api ใส่ให้เฉพาะเมื่อมี uid)
+        sess = session_of(request)
+        return no_store(web.json_response(backend.season_api(int(sess["u"]) if sess else 0)))
 
     async def login(request):
         if not backend.login_enabled():
@@ -470,6 +507,9 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     app.router.add_post("/api/admin/site", admin_site)
     app.router.add_post("/api/admin/donate-item", admin_donate_item)
     app.router.add_post("/api/admin/donate-item/delete", admin_donate_delete)
+    app.router.add_get("/season", season_page)
+    app.router.add_post("/api/admin/season", admin_season)
+    app.router.add_get("/api/season", api_season)
     app.router.add_get("/donate", donate_page)
     app.router.add_get("/api/donate", api_donate)
     for name in ("checkout", "pay", "check", "cancel"):

@@ -8,8 +8,11 @@ import html
 
 import web_art
 import web_site
+from season import (DEFAULT_FEE_BPS, DEFAULT_TIERS, TIERS as TIER_DEFS, net_of, next_tier,
+                    tier_info, tier_of)
 from web_art import art, cookie, px
-from web_ui import category_list, img_url, notices, promos_html, shell, win
+from web_theme import DAY_CSS, DAY_FONTS
+from web_ui import category_list, img_url, json_for_html, notices, promos_html, shell, win
 
 # ประเภท → (รูป, สีพื้น, ชื่อ)
 KIND = {"pack": ("jar", "c2", "แพ็กคุกกี้"), "game": ("parcel", "c0", "ของส่งเข้าเกม"),
@@ -414,7 +417,7 @@ def _tile(i: dict, e, editor: bool = False, adm_only: bool = False) -> str:
             f"<div class='price'><b>{baht(i['price'])}</b></div></article>")
 
 
-def render_donate(catalog: dict, meta: dict, user: dict = None, csrf: str = "", login: bool = False,
+def render_donate_classic(catalog: dict, meta: dict, user: dict = None, csrf: str = "", login: bool = False,
                   notice: str = "", nonce: str = "", orders: list = None, enabled: bool = True,
                   admin_items: list = None) -> str:
     """catalog: backend.donate_catalog() · orders: donate_brief ของคนนี้ · user: backend.me() (None = ยังไม่ล็อกอิน)
@@ -575,3 +578,507 @@ def render_donate(catalog: dict, meta: dict, user: dict = None, csrf: str = "", 
                  meta=meta, login=login, editor=editor, main=main, rail="".join(rail), cats=cats, state=state,
                  page_js=DJS if enabled or editor else "", nonce=nonce, notice_html=notices(meta, notice),
                  cart_html=cart, dialogs=dialogs, extra_css=DCSS, body_cls="dpage")
+
+# ======================================================================================
+# หน้า Donate ตัวใหม่ — ธีม "ส้มเป็นหลัก + โหมดมืด" (T-211 · Pie เคาะ 3 ธ.ค. 2026 รอบแก้ที่ 2)
+#
+# เล่าเรื่องจากบนลงล่าง 5 ส่วน: นี่คือใคร+ตอนนี้เป็นยังไง (หลอดเดียวของทั้งหน้า + ภาพวาด)
+# → 1 เลือกยอดที่ไหว → 2 เงินไปไหน (บิล) → 3 ของตอบแทน → ท้ายหน้า
+# ตัวเลขทุกตัวมาจาก WebShop.season_public() + season_me() (T-213) — ไฟล์นี้ไม่คิดเลขเงินเอง
+# ค่าสี/ฟอนต์อยู่ใน web_theme.DAY_CSS ที่เดียว · ปิด JS แล้วอ่านได้ครบ (ยอดสำเร็จรูป + โหมดสี = radio+CSS)
+# หน้าเดิม (ตะกร้าหลายรายการ + โหมดแก้รายการของคนแก้ร้าน) ยังอยู่ที่ render_donate_classic
+# ======================================================================================
+
+# ภาพวาด 4 สถานะ (Gemini สไตล์ A: ผู้หญิง + แมวส้ม) เสิร์ฟเป็นไฟล์จาก assets/web ผ่าน /a/<ไฟล์>
+# ห้ามฝัง base64 (ไฟล์ใหญ่ ~0.5–0.7 MB ต่อภาพ · หน้าโหลดทีละภาพเดียวตามสถานะจริงของหลอด)
+ART = tuple(web_art.asset(f"donate-s{i}.jpg") for i in (1, 2, 3, 4))
+ART_ALT = ("คนดูแลเซิฟนั่งทำงานหน้าจอ กาแฟแก้วเดียว แมวส้มขดหลับข้างโน้ตบุ๊ก",
+           "คนดูแลเซิฟทรุดลงบนเก้าอี้ กาแฟสามแก้ว แมวส้มนั่งมองหน้าตาเฉย",
+           "คนดูแลเซิฟหันไปบ่นกับแมวส้มที่นั่งอยู่บนโต๊ะ",
+           "คนดูแลเซิฟหลับคาโต๊ะ แมวส้มนอนขดอยู่บนหลัง")
+ART_CAP = (("ยังไหวอยู่", "เพิ่งเริ่มซีซัน กาแฟยังแก้วเดียว แมวขดหลับข้างโน้ตบุ๊ก"),
+           ("เริ่มไม่ได้นอน", "กาแฟขึ้นเป็นสามแก้ว แมวนั่งมองหน้าตาเฉย"),
+           ("เริ่มบ่นกับแมว", "แมวไม่ตอบ แต่ก็ยังนั่งฟังอยู่ตรงนั้น"),
+           ("ได้นอนแล้ว", "ครบเป้าแล้ว ส่วนที่เกินทบไปเป็นทุนตั้งต้นของซีซันหน้า"))
+LEDE_TAIL = ("ซีซันนี้เพิ่งเริ่มนับ", "ซีซันนี้เดินมาได้สักพักแล้ว", "ตอนนี้มาได้เกินครึ่งของซีซันแล้ว",
+             "เหลืออีกนิดเดียวก็ครบซีซันนี้")
+
+# ของที่ได้แต่ละขั้น — ตามตาราง T-212 §3 (ไม่โฆษณาโบนัสแต้ม เพราะยังไม่ได้ต่อเข้าการเติมแต้มจริง)
+TIER_PERKS = (("tag สมาชิกในดิส", "ห้องแชทสมาชิก", "ชื่ออยู่บนหน้าเว็บคนเลี้ยงเซิฟ", "กระเป๋าของขั้นชานม"),
+              ("ของขั้นชานมทั้งหมด", "กระเป๋าของขั้นกาแฟ", "ป้ายข้างชื่อในเกม"),
+              ("ของขั้นกาแฟทั้งหมด", "กระเป๋าของขั้น Matcha", "เข้าเซิฟได้ก่อนตอนคนเต็ม (เร็วๆ นี้)", "เสนอหัวข้อโหวตเรื่องเซิฟ"),
+              ("ของขั้น Matcha ทั้งหมด", "กระเป๋าของขั้นเหล้า", "คำขอส่วนตัว 1 เรื่องต่อซีซัน",
+               "ชื่อขึ้นเครดิตตอนปิดซีซัน"))
+TIER_ICON = (
+    "<svg width='30' height='30' viewBox='0 0 34 34' aria-hidden='true'>"
+    "<path class='ink' d='M9 11h16l-2 16H11zM13 11V7h8v4M12 18h10'/></svg>",
+    "<svg width='30' height='30' viewBox='0 0 34 34' aria-hidden='true'>"
+    "<path class='ink' d='M8 13h16v9a7 7 0 01-7 7h-2a7 7 0 01-7-7zM24 15h3a4 4 0 010 8h-3M13 9q2-3 0-5M19 9q2-3 0-5'/></svg>",
+    "<svg width='30' height='30' viewBox='0 0 34 34' aria-hidden='true'>"
+    "<path class='ink' d='M7 12h20v8a10 10 0 01-10 10 10 10 0 01-10-10zM11 16h12M17 6v4'/></svg>",
+    "<svg width='30' height='30' viewBox='0 0 34 34' aria-hidden='true'>"
+    "<path class='ink' d='M10 6h14l-2 10-5 4v8M12 28h10M12 16h10'/></svg>",
+)
+
+
+def stage_of(pct) -> int:
+    """สถานะภาพจาก % จริงของหลอด (0–25 / 25–60 / 60–90 / 90%+) — ไม่ใช่ให้คนกดเลือก"""
+    try:
+        pct = max(0.0, float(pct or 0))
+    except (TypeError, ValueError):
+        pct = 0.0
+    return 1 if pct < 25 else 2 if pct < 60 else 3 if pct < 90 else 4
+
+
+def _n(satang) -> str:
+    """สตางค์ -> ตัวเลขบาทอ่านง่าย (ไม่มีสัญลักษณ์ ใช้กับ .num)"""
+    satang = int(satang or 0)
+    return f"{satang // 100:,}" if satang % 100 == 0 else f"{satang / 100:,.2f}"
+
+
+def _tier_reached(paid: int, cuts) -> str:
+    """ขั้นที่ยอดนี้ไปถึง (ชื่อขั้นสั้นๆ ไว้โชว์ในกล่อง 'ได้อะไร')"""
+    info = tier_info(tier_of(paid, cuts))
+    return info["name"] if info["tier"] else "ยังไม่ถึงขั้นแรก"
+
+
+def _people_left(left: int, net: int) -> int:
+    """ถ้าทุกคนช่วยเท่ายอดนี้ ต้องอีกกี่คนถึงจะครบ (ปัดขึ้น) · ครบแล้วหรือยอดเป็น 0 = 0"""
+    left, net = max(0, int(left or 0)), max(0, int(net or 0))
+    return -(-left // net) if left and net else 0
+
+
+def _day_head(title: str, desc: str, e) -> str:
+    return ("<!DOCTYPE html><html lang='th'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            f"<title>{e(title)}</title><meta name='description' content='{e(desc)}'>"
+            f"{DAY_FONTS}<style>{DAY_CSS}</style>")
+
+
+def _day_top(user, login: bool, e) -> str:
+    """แถบบน: ชื่อเว็บ + ลิงก์ข้ามฉาก + สลับโหมดสี 3 ทาง"""
+    if user:
+        avatar = f"<img src='{e(user.get('avatar') or '')}' alt=''>" if user.get("avatar") else ""
+        who = f"<span class='who'>{avatar}{e(user.get('name') or '')}</span>"
+    elif login:
+        who = "<a class='btn btn--ghost btn--sm' href='/login?next=/donate'>เข้าสู่ระบบด้วย Discord</a>"
+    else:
+        who = ""
+    return ("<header class='top'><div class='wrap top__in'>"
+            "<a class='mark' href='/'>Cookie <b>Cheetah</b></a><nav>"
+            "<a href='#give'>ช่วยออกค่าเช่า</a><a href='#bill'>บิลของเซิฟ</a><a href='/'>ร้านคุกกี้</a>"
+            f"{who}"
+            "<div class='modes' role='group' aria-label='โหมดสีของหน้า'>"
+            "<label for='m-auto'>ตามเครื่อง</label><label for='m-light'>สว่าง</label>"
+            "<label for='m-dark'>มืด</label></div>"
+            "</nav></div></header>")
+
+
+def _day_hero(on: bool, sn: dict, bar: dict, e) -> str:
+    """ฉากที่ 1: นี่คือใคร + ตอนนี้เป็นยังไง (หลอดเดียวของทั้งหน้า + ภาพวาดตามสถานะจริง)"""
+    pct = float(bar.get("pct") or 0) if on else 0.0
+    st = stage_of(pct)
+    cap_b, cap_p = ART_CAP[st - 1]
+    art = (f"<div class='art'>"
+           f"<img src='{ART[st - 1]}' alt='{e(ART_ALT[st - 1])}' width='1280' height='853'>"
+           f"<p class='art__cap'><b>{cap_b}</b>"
+           + (f"<span>{pct:.0f}% แล้ว · {cap_p}</span>" if on else f"<span>{cap_p}</span>")
+           + "</p></div>")
+    if on:
+        lede = "เซิฟนี้ไม่มีสปอนเซอร์ ค่าเช่าเครื่องออกกันเองทุกเดือน " + LEDE_TAIL[st - 1]
+        carry = []
+        if int(sn.get("carry_in") or 0) > 0:
+            carry.append(f"รวมยอดที่ทบมาจากซีซันก่อน {_n(sn['carry_in'])} บาทแล้ว")
+        if int(sn.get("carry_out") or 0) > 0:
+            carry.append(f"เกินเป้ามา {_n(sn['carry_out'])} บาท ทบไปเป็นทุนตั้งต้นของซีซันหน้า")
+        gauge = (
+            "<div class='gauge'><div class='gauge__nums'>"
+            f"<span class='gauge__big'>{pct:.0f}%</span>"
+            f"<span class='gauge__of'>ได้มาแล้ว <b class='num'>{_n(bar.get('have'))}</b> "
+            f"จาก <b class='num'>{_n(bar.get('total'))}</b> บาท<br>"
+            f"เหลืออีก <b class='num'>{_n(bar.get('left'))}</b> บาท</span></div>"
+            "<div class='track' role='img' "
+            f"aria-label='หลอดซีซันนี้ {pct:.0f} เปอร์เซ็นต์ของเป้า {_n(bar.get('total'))} บาท'>"
+            f"<div class='track__have' style='width:{min(100.0, pct):.2f}%'></div>"
+            f"<div class='track__you' id='you' style='inset-inline-start:{min(100.0, pct):.2f}%;"
+            f"width:{max(0.0, 100 - pct):.2f}%'></div>"
+            "<div class='track__ticks'><span style='left:25%'></span><span style='left:50%'></span>"
+            "<span style='left:75%'></span></div></div>"
+            f"<div class='scale'><span>0</span><span>{_n(bar.get('total'))} บาท</span></div>"
+            + (f"<p class='lbl' style='margin-top:var(--s-xs)'>{' · '.join(carry)}</p>" if carry else "")
+            + "</div>")
+    else:
+        lede = "เซิฟนี้ไม่มีสปอนเซอร์ ค่าเช่าเครื่องออกกันเองทุกเดือน รอบใหม่กำลังจะเปิด"
+        gauge = "<p class='msg'>ยังไม่เปิดรอบซีซัน หลอดกับบิลจะขึ้นตอนเปิดรอบใหม่</p>"
+    return ("<section class='hero'><div class='wrap hero__grid'><div>"
+            "<h1>ซื้อเวลานอน<br><em>ให้คนดูแลเซิฟ</em></h1>"
+            f"<p class='hero__lede'>{lede}</p>"
+            "<div class='hero__row'><a class='btn' href='#give'>ช่วยออกค่าเช่า</a>"
+            "<a class='btn btn--ghost' href='#bill'>ขอดูบิลก่อน</a></div>"
+            f"{gauge}</div>{art}</div></section>")
+
+
+def _day_give(catalog: dict, items: list, cuts, on: bool, fee_bps: int, bar: dict, me: dict, user,
+              login: bool, enabled: bool, orders: list, e) -> tuple:
+    """ฉากที่ 2 (ขั้นตอนที่ 1): เลือกยอดที่ไหว — ยอดสำเร็จรูป 4 ปุ่ม (radio+CSS) + ช่องกรอกเอง (JS ช่วยคิดสด)
+
+    คืน (html, css ของหลอดส่วนของคุณ, ยอดที่เลือกได้เป็นบาท)
+    """
+    rate = int(catalog.get("rate") or 0)
+    low = int(catalog.get("min") or 0)
+    top_max = int(catalog.get("topup_max") or 0)
+    paid = int(me.get("paid") or 0) if me.get("on") else 0
+    left = int(bar.get("left") or 0) if on else 0
+
+    picks = [c for c in cuts if c >= low and (not top_max or c <= top_max * 100)][:4]
+    bahts = [-(-c // 100) for c in picks]  # ปัดขึ้น: จ่ายแล้วต้องถึงจุดตัดจริง
+    default = 2 if len(bahts) > 1 else 1
+
+    radios, labels, gauge_css = [], [], []
+    rows = {"net": [], "fee": [], "pts": [], "tier": [], "people": [], "btn": []}
+    for i, baht_i in enumerate(bahts, start=1):
+        satang = baht_i * 100
+        net = net_of(satang, fee_bps)
+        radios.append(f"<input class='vh' type='radio' name='amt' id='a{i}' value='{baht_i}'"
+                      f"{' checked' if i == default else ''}>")
+        labels.append(f"<label for='a{i}'>{baht_i:,} ฿</label>")
+        rows["net"].append(f"<span class='v{i}'>{_n(net)}</span>")
+        rows["fee"].append(f"<span class='v{i}'>{_n(satang - net)}</span>")
+        rows["pts"].append(f"<span class='v{i}'>{baht_i * rate:,}</span>")
+        rows["tier"].append(f"<span class='v{i}'>{e(_tier_reached(paid + satang, cuts))}</span>")
+        rows["people"].append(f"<span class='v{i}'>{_people_left(left, net):,}</span>")
+        rows["btn"].append(f"<span class='v{i}'>{baht_i:,}</span>")
+        # ส่วนของคุณต่อท้ายหลอด: เทียบกับยอดที่ยังขาด (ไม่ใช่เป้าทั้งก้อน) ตามแบบที่ Pie เห็น
+        frac = min(1.0, net / left) if left > 0 else 0.0
+        gauge_css.append(f":root:has(#a{i}:checked) .track__you{{transform:scaleX({frac:.4f})}}")
+    for key in rows:  # ช่องที่ JS เติมตอนกรอกยอดเอง (คลาส k-<ชื่อช่อง> ให้ JS หาเจอ)
+        rows[key].append(f"<span class='vLive k-{key}'>–</span>")
+
+    def swap(key, tail=""):
+        return f"<span class='swap'>{''.join(rows[key])}</span>{tail}"
+
+    if not picks:  # จุดตัดขั้นต่ำกว่ายอดขั้นต่ำของการจ่าย -> เหลือแต่ช่องกรอกเอง
+        labels.append("<span class='lbl'>กรอกยอดที่ช่องข้างล่างได้เลย</span>")
+
+    own = ("<p class='own' data-js hidden><label class='lbl' for='own'>หรือกรอกเอง</label>"
+           f"<input id='own' type='number' inputmode='numeric' min='{max(1, low // 100)}'"
+           f"{f' max={top_max}' if top_max else ''} step='10' placeholder='500'"
+           " aria-describedby='ownNote'><span>บาท</span></p>"
+           f"<p class='lbl' id='ownNote'>ขั้นต่ำ {baht(low)} ต่อรอบ"
+           + (f" · สูงสุด ฿{top_max:,}" if top_max else "") + "</p>")
+
+    if not enabled:
+        act = "<p class='msg'>ตอนนี้ปิดรับเงินบนเว็บอยู่ชั่วคราว กลับมาใหม่เร็ว ๆ นี้นะ</p>"
+    elif not user:
+        act = ("<p style='margin-top:var(--s-lg)'><a class='btn' href='/login?next=/donate'>"
+               "เข้าสู่ระบบด้วย Discord ก่อน</a></p>" if login
+               else "<p class='msg'>ช่วยค่าเช่าได้ที่ห้อง Donate บน Discord</p>")
+    elif rate <= 0:
+        act = "<p class='msg'>ตอนนี้ยังไม่เปิดให้กรอกยอดเอง เลือกจากรายการข้างล่างได้เลย</p>"
+    else:
+        label = f"ช่วยออกค่าเช่า {swap('btn')} บาท" if picks else "ช่วยออกค่าเช่าตามยอดที่กรอก"
+        act = ("<p style='margin-top:var(--s-lg)'><button class='btn' id='payBtn' type='button' data-js hidden>"
+               f"{label}</button></p>"
+               "<noscript><p class='msg'>ช่องกรอกยอดกับปุ่มจ่ายเงินต้องเปิด JavaScript "
+               "(ข้อมูลทั้งหน้าอ่านได้ปกติ)</p></noscript>")
+
+    fee_text = (f"ช่องนี้คิดค่าธรรมเนียมให้เลย จ่าย 100 เซิฟได้จริง {_n(net_of(10_000, fee_bps))} "
+                f"เพราะหักค่าธรรมเนียมตอนรับเงิน {fee_bps / 100:g}% แต่ขั้นสมาชิกนับยอดที่คุณจ่าย ไม่ใช่ยอดหลังหัก"
+                if fee_bps else "ยอดที่จ่ายเข้าเซิฟเต็มจำนวน ไม่มีค่าธรรมเนียม")
+
+    recv_rows = [f"<dt>เข้าหลอดจริง</dt><dd><em>{swap('net')}</em> ฿</dd>"] if on else []
+    if fee_bps:
+        recv_rows.append(f"<dt>ค่าธรรมเนียม {fee_bps / 100:g}%</dt><dd>{swap('fee')} ฿</dd>")
+    if rate > 0:
+        recv_rows.append(f"<dt>แต้มคุกกี้ที่ได้</dt><dd>{swap('pts')}</dd>")
+    if on:
+        recv_rows.append(f"<dt>ขั้นสมาชิกที่ถึง</dt><dd>{swap('tier')}</dd>")
+    recv_line = (f"<p class='recv__line'>ถ้าทุกคนช่วยเท่าคุณ อีก <b>{swap('people')}</b> คนก็ครบซีซันนี้</p>"
+                 if on and left > 0 else "")
+    recv = f"<div class='recv'><dl>{''.join(recv_rows)}</dl>{recv_line}</div>" if recv_rows else ""
+
+    # ---- ของที่คนดูแลเซิฟตั้งไว้ (ใช้ทางจ่ายเงินเดิมทั้งหมด)
+    need_name = any(i.get("ckx") for i in items)
+    cards = []
+    for i in items:
+        bits = []
+        if i.get("cookies"):
+            bits.append(f"ได้ {int(i['cookies']):,} แต้มคุกกี้")
+        if i.get("ckx"):
+            bits.append("ส่งเข้าเกมให้เอง")
+        elif not i.get("cookies"):
+            bits.append("คนดูแลเซิฟส่งให้")
+        desc = e(i.get("description") or "")
+        buy = (f"<button class='btn btn--sm' type='button' data-js hidden data-buy='{e(i['code'])}' "
+               f"data-price='{int(i['price'])}' data-need='{1 if i.get('ckx') else 0}'>เลือกอันนี้</button>"
+               if user and enabled else "")
+        cards.append(f"<article class='it'><h3>{e(i.get('name') or '')}</h3>"
+                     + (f"<p>{desc}</p>" if desc else "")
+                     + f"<p>{' · '.join(bits)}</p><span class='pr'>{baht(i.get('price'))}</span>{buy}</article>")
+    ing = ""
+    if cards and need_name and user:
+        ing = ("<p class='ing'><label for='ingame'>ชื่อในเกมที่จะรับของ (ชื่อที่ใช้ล็อกอินเข้าเซิฟ)</label>"
+               f"<input id='ingame' maxlength='40' autocomplete='off' spellcheck='false' "
+               f"value='{e(user.get('ingame') or '')}'></p>")
+    shop = (f"<h3 style='margin-top:var(--s-xl)'>หรือเลือกของที่ตั้งไว้ให้</h3>"
+            f"<div class='items'>{''.join(cards)}</div>{ing}" if cards else "")
+
+    # ---- รายการของฉัน (เรนเดอร์จากเซิฟ ปิด JS ก็เห็นสถานะ)
+    mine = ""
+    if user and orders:
+        lis = []
+        for o in orders[:4]:
+            lines = " · ".join(f"{e(l['name'])} × {int(l['qty'])}" for l in (o.get("lines") or []))
+            acts = []
+            if o.get("pay_url"):
+                acts.append(f"<a class='btn btn--sm' href='{e(o['pay_url'])}'>จ่ายเงิน</a>")
+            elif "pay" in (o.get("actions") or []) or "renew" in (o.get("actions") or []):
+                acts.append(f"<button class='btn btn--sm' type='button' data-js hidden "
+                            f"data-pay='{int(o['id'])}'>"
+                            + ("สร้างบิลใหม่" if "renew" in o["actions"] else "ยืนยันและจ่าย") + "</button>")
+            if "check" in (o.get("actions") or []):
+                acts.append(f"<button class='btn btn--ghost btn--sm' type='button' data-js hidden "
+                            f"data-check='{int(o['id'])}'>เช็คสถานะ</button>")
+            if "cancel" in (o.get("actions") or []):
+                acts.append(f"<button class='btn btn--ghost btn--sm' type='button' data-js hidden "
+                            f"data-cancel='{int(o['id'])}'>ยกเลิก</button>")
+            lis.append(f"<li class='ord'><div class='oh'><b>{e(o.get('label') or '')}</b>"
+                       f"<span class='chip'>{e(o.get('text') or '')}</span>"
+                       f"<span class='amt'>{baht(o.get('total'))}</span></div>"
+                       f"<p class='ol'>{lines}</p>"
+                       + (f"<div class='oa'>{''.join(acts)}</div>" if acts else "") + "</li>")
+        mine = f"<h3 style='margin-top:var(--s-xl)'>รายการล่าสุดของคุณ</h3><ol class='ords'>{''.join(lis)}</ol>"
+
+    html_out = ("<section class='scene' id='give'><div class='wrap'>"
+                "<span class='step'><i>1</i>เลือกยอดที่ไหว</span>"
+                "<h2>ใส่เท่าไหร่ก็ได้ แล้วดูว่าขยับหลอดไปแค่ไหน</h2>"
+                f"<p class='scene__lede'>{fee_text}</p>"
+                f"<div class='give'><div><div class='picks'>{''.join(labels)}</div>{own}{act}"
+                "<p class='msg' id='msg' hidden role='status'></p></div>"
+                f"{recv}</div>{shop}{mine}</div></section>")
+    return html_out, "".join(gauge_css), radios
+
+
+def _day_bill(on: bool, sn: dict, segs: list, tgt: dict, fee_bps: int, e) -> str:
+    """ฉากที่ 3 (ขั้นตอนที่ 2): เงินไปไหน — บิลรายบรรทัด (Pie เปิดให้คนนอกเห็นทุกบรรทัด 2 ธ.ค.)"""
+    head = ("<span class='step'><i>2</i>เงินไปไหน</span>"
+            "<h2>บิลใบเดียวกับที่จ่ายจริงทุกเดือน</h2>")
+    if not on or not segs:
+        return ("<section class='scene' id='bill'><div class='wrap'>" + head
+                + "<p class='msg'>รายการค่าใช้จ่ายจะขึ้นตอนเปิดรอบใหม่</p></div></section>")
+    months = int(sn.get("months") or 0)
+    rows = []
+    for s in segs:
+        when = (f"{fee_bps / 100:g}% ของยอด" if s.get("id") is None
+                else "ทุกเดือน" if s.get("every_month") else "ครั้งเดียวจบ")
+        rows.append(f"<tr><td>{e(s.get('label') or '')}</td><td class='when'>{when}</td>"
+                    f"<td><span class='num'>{_n(s.get('amount'))}</span></td></tr>")
+    return ("<section class='scene' id='bill'><div class='wrap'>" + head
+            + f"<p class='scene__lede'>ไม่มีอะไรซ่อน ซีซันนี้ยาว {months} เดือน "
+              'รายการที่เป็น "ทุกเดือน" คูณจำนวนเดือนแล้วในช่องขวา</p>'
+            + "<table class='bill'><thead><tr><th>รายการ</th><th>จ่ายเมื่อไหร่</th>"
+              "<th>รวมทั้งซีซัน</th></tr></thead><tbody>"
+            + "".join(rows)
+            + "<tr class='sum'><td>ต้องหาให้ได้ทั้งซีซัน</td><td></td>"
+              f"<td><span class='num'>{_n(tgt.get('total'))}</span></td></tr></tbody></table>"
+            + "</div></section>")
+
+
+def _day_tiers(cuts, names, my_tier: int, on: bool, e) -> str:
+    """ฉากที่ 4 (ขั้นตอนที่ 3): ช่วยแล้วได้อะไรกลับบ้าง"""
+    cards = []
+    for i, cut in enumerate(cuts[:4]):
+        info = names[i] if i < len(names) else dict(TIER_DEFS[i])
+        perks = "".join(f"<li>{p}</li>" for p in TIER_PERKS[i])
+        mine = ("<p class='here'><span class='chip'>ขั้นของคุณตอนนี้</span></p>" if my_tier == i + 1 else "")
+        cards.append(f"<div class='tier{' tier--on' if my_tier == i + 1 else ''}'>"
+                     f"{TIER_ICON[i]}<h3>{e(str(info.get('name') or ''))}</h3>"
+                     f"<span class='num'>ตั้งแต่ {_n(cut)} ฿</span><ul>{perks}</ul>{mine}</div>")
+    lede = ("นับยอดที่ช่วยในซีซันนี้เท่านั้น แต้มคุกกี้ที่มีอยู่เดิมไม่เกี่ยว "
+            "ขั้นที่ได้แล้วไม่ลดกลางซีซัน เว้นแต่มีการคืนเงิน")
+    if not on:
+        lede += " · ตัวเลขนี้เป็นของรอบที่แล้ว รอบใหม่ตั้งใหม่ได้"
+    return ("<section class='scene'><div class='wrap'>"
+            "<span class='step'><i>3</i>ของตอบแทน</span>"
+            "<h2>ช่วยแล้วได้อะไรกลับบ้าง</h2>"
+            f"<p class='scene__lede'>{lede}</p>"
+            f"<div class='tiers'>{''.join(cards)}</div>"
+            "<p class='fine'>ของทุกอย่างเป็นของตกแต่ง ความสะดวก และสิทธิ์ในชุมชน "
+            "<b>ไม่มีอะไรทำให้ตัวละครแข็งแกร่งขึ้น</b> กฎข้อนี้ไม่เปลี่ยนไม่ว่าจะช่วยเท่าไหร่ "
+            "· ของบางอย่างยังทำอยู่ ทยอยเปิดให้ในซีซันนี้</p>"
+            "</div></section>")
+
+
+def _day_foot(meta: dict, editor_link: bool, e) -> str:
+    extra = " · <a href='/donate?classic=1'>หน้าเดิม (แก้รายการ)</a>" if editor_link else ""
+    invite = (f" · <a href='{e(meta.get('invite_url') or '')}'>ดิสคอร์ด</a>" if meta.get("invite_url") else "")
+    return ("<footer class='foot'><div class='wrap'>"
+            "<nav><a href='/'>ร้านคุกกี้</a><a href='#give'>ช่วยออกค่าเช่า</a><a href='#bill'>บิลของเซิฟ</a></nav>"
+            "<p>เงินที่ได้ใช้จ่ายค่าเช่าเครื่องกับค่าดูแลเซิฟตามบิลข้างบน ส่วนที่เกินเป้าทบเป็นทุนของซีซันหน้า</p>"
+            f"<p>{e(meta.get('footer') or '')}{invite}{extra}</p>"
+            "</div></footer>")
+
+
+DAY_JS = r"""
+(()=>{
+const S=JSON.parse(document.getElementById('state').textContent);
+const $=(s,r=document)=>r.querySelector(s);const $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const fmt=n=>Number(n).toLocaleString('th-TH');
+const baht=s=>'฿'+fmt(Math.round((+s||0)/100));
+const safe=u=>typeof u==='string'&&u.startsWith('https://');
+$$('[data-js]').forEach(x=>{x.hidden=false;});
+const box=$('#msg');
+function msg(t,bad){if(!box)return;box.textContent=t||'';box.hidden=!t;box.className='msg'+(bad?' msg--bad':'');}
+async function post(url,body){
+ try{const r=await fetch(url,{method:'POST',credentials:'same-origin',
+  headers:{'Content-Type':'application/json','X-CSRF-Token':S.csrf},body:JSON.stringify(body)});
+ let d=null;try{d=await r.json();}catch(e){}
+ if(r.status===401){location.reload();return{kind:'reload'};}
+ if(r.ok&&d&&d.ok)return{kind:'ok',d:d};
+ if(d&&d.ok===false&&r.status>=400&&r.status<500)return{kind:'refused',d:d};
+ return{kind:'unknown',d:d};}catch(e){return{kind:'unknown',d:null};}}
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2);
+// ---------- กรอกยอดเอง: คิดสดให้ดู (เลขที่โชว์เท่านั้น ยอดจริงเซิฟคิดใหม่ตอนสร้างบิล) ----------
+const own=$('#own');
+const feeOf=s=>Math.ceil(s*S.fee_bps/10000);              // เหมือน season.fee_of (ปัดขึ้น)
+const money=s=>s%100?(s/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}):fmt(s/100);
+const tierOf=s=>{let i=0;S.cuts.forEach((c,n)=>{if(s>=c)i=n+1;});
+ i=Math.max(i,S.tier||0);                                  // ขั้นที่ได้แล้วไม่ลดกลางซีซัน (เหมือน member_view)
+ return i?S.tier_names[i-1]:'ยังไม่ถึงขั้นแรก';};
+let keep=null;   // ปุ่มสำเร็จรูปที่ถอดติ๊กไว้ตอนกรอกเอง (ป้ายจะได้ไม่โกหก และกดปุ่มเดิมซ้ำได้)
+function live(){
+ if(!own)return;
+ const b=Math.floor(+own.value||0);
+ const y=$('#you');
+ if(b<=0){document.body.classList.remove('own-on');if(y)y.style.transform='';
+  if(keep){const p=document.getElementById(keep);if(p)p.checked=true;keep=null;}return;}
+ const now=$('input[name=amt]:checked');
+ if(now){keep=now.id;now.checked=false;}
+ const s=b*100,fee=feeOf(s),net=s-fee;
+ const put=(k,v)=>{$$('.vLive.k-'+k).forEach(el=>{el.textContent=v;});};
+ put('net',money(net));put('fee',money(fee));
+ put('pts',fmt(b*S.rate));put('tier',tierOf(S.paid+s));put('btn',fmt(b));
+ put('people',S.left>0?fmt(Math.ceil(S.left/Math.max(1,net))):'0');
+ document.body.classList.add('own-on');
+ if(y&&S.left>0)y.style.transform='scaleX('+Math.min(1,net/S.left).toFixed(4)+')';}
+if(own){own.addEventListener('input',live);live();}
+$$('input[name=amt]').forEach(r=>r.addEventListener('change',()=>{
+ keep=null;if(own&&own.value){own.value='';live();}}));
+// ---------- จ่ายเงิน (ทางเดิมของ Stripe ทั้งหมด) ----------
+function picked(){const b=own?Math.floor(+own.value||0):0;if(b>0)return b;
+ const r=$('input[name=amt]:checked');return r?Math.floor(+r.value)||0:0;}
+let busy=false,hold=null;
+async function send(btn,key,make,label){
+ if(busy)return;
+ let body;
+ if(hold&&hold.key===key)body=hold.body;else{body=make();hold={key:key,body:body};}
+ busy=true;const old=btn.innerHTML;btn.disabled=true;btn.textContent=label;msg('');
+ const r=await post('/api/donate/checkout',body);
+ busy=false;btn.disabled=false;btn.innerHTML=old;
+ if(r.kind==='reload')return;
+ if(r.kind==='ok'){hold=null;if(safe(r.d.pay_url)){btn.disabled=true;location.href=r.d.pay_url;return;}
+  msg(r.d.paid?'จ่ายแล้ว ขอบคุณที่ช่วยออกค่าเช่านะ':'สร้างรายการแล้ว ดูสถานะได้ที่รายการล่าสุด');
+  setTimeout(()=>location.reload(),1500);return;}
+ if(r.kind==='refused'){hold=null;msg((r.d&&r.d.error)||'ส่งไม่สำเร็จ ลองใหม่อีกครั้ง',1);
+  if(r.d&&r.d.code==='changed')setTimeout(()=>location.reload(),2500);return;}
+ msg('ยังไม่รู้ผล (เน็ตหรือเซิฟสะดุด) — กดอีกครั้งได้เลย ระบบจะไม่สร้างบิลซ้ำ',1);}
+const payBtn=$('#payBtn');
+if(payBtn)payBtn.addEventListener('click',()=>{
+ const b=picked();
+ if(!b){msg('ใส่ยอดที่อยากช่วยก่อนนะ',1);if(own)own.focus();return;}
+ if(b*100<S.min){msg('ขั้นต่ำ '+baht(S.min)+' ต่อรอบ',1);return;}
+ if(S.topup_max&&b>S.topup_max){msg('สูงสุด ฿'+fmt(S.topup_max)+' ต่อรอบ',1);return;}
+ send(payBtn,'topup:'+b,()=>({nonce:uuid(),ingame:'',topup:b,expected_total:b*100,items:[]}),'กำลังสร้างบิล…');});
+$$('[data-buy]').forEach(btn=>btn.addEventListener('click',()=>{
+ const code=btn.dataset.buy,price=+btn.dataset.price||0,need=btn.dataset.need==='1';
+ const inp=$('#ingame');const name=inp?inp.value.trim():'';
+ if(need&&!name){msg('ใส่ชื่อในเกมก่อนนะ (ชื่อที่ใช้ล็อกอินเข้าเซิฟ)',1);if(inp)inp.focus();return;}
+ send(btn,'item:'+code+':'+name,()=>({nonce:uuid(),ingame:name,topup:0,expected_total:price,
+  items:[{code:code,qty:1}]}),'กำลังสร้างบิล…');}));
+async function act(btn,url,id,label){if(busy)return;busy=true;const old=btn.textContent;
+ btn.disabled=true;btn.textContent=label;msg('');
+ const r=await post(url,{id:id});busy=false;btn.disabled=false;btn.textContent=old;
+ if(r.kind==='reload')return;
+ if(r.kind==='ok'){location.reload();return;}
+ msg((r.d&&r.d.error)||'ทำไม่สำเร็จ ลองใหม่อีกครั้ง',1);}
+$$('[data-pay]').forEach(b=>b.addEventListener('click',async()=>{if(busy)return;busy=true;
+ const old=b.textContent;b.disabled=true;b.textContent='กำลังสร้างบิล…';msg('');
+ const inp=$('#ingame');const body={id:+b.dataset.pay};if(inp&&inp.value.trim())body.ingame=inp.value.trim();
+ const r=await post('/api/donate/pay',body);busy=false;b.disabled=false;b.textContent=old;
+ if(r.kind==='reload')return;
+ if(r.kind==='ok'){if(safe(r.d.pay_url)){b.disabled=true;location.href=r.d.pay_url;return;}location.reload();return;}
+ msg((r.d&&r.d.error)||'สร้างบิลไม่สำเร็จ ลองใหม่อีกครั้ง',1);}));
+$$('[data-check]').forEach(b=>b.addEventListener('click',()=>act(b,'/api/donate/check',+b.dataset.check,'กำลังเช็ค…')));
+$$('[data-cancel]').forEach(b=>{let arm=0,tm=0;b.addEventListener('click',()=>{
+ if(!arm){arm=1;b.textContent='กดอีกครั้งเพื่อยกเลิก';tm=setTimeout(()=>{arm=0;b.textContent='ยกเลิก';},4000);return;}
+ clearTimeout(tm);act(b,'/api/donate/cancel',+b.dataset.cancel,'กำลังยกเลิก…');});});
+// ---------- กลับมาจากหน้าจ่ายเงิน (?paid=ID) ----------
+(()=>{if(!S.csrf)return;const p=new URLSearchParams(location.search);const id=+p.get('paid')||0;if(!id)return;
+ try{history.replaceState(null,'',location.pathname+'#give');}catch(e){}
+ const o=(S.orders||[]).find(x=>x.id===id);
+ if(o&&o.step>=2){msg('ได้รับยอด '+o.label+' แล้ว ขอบคุณที่ช่วยออกค่าเช่านะ');return;}
+ msg('กำลังเช็คยอดกับระบบจ่ายเงิน…');let k=0;
+ const tick=async()=>{const r=await post('/api/donate/check',{id:id});const x=r.d&&r.d.order;
+  if(x&&x.step>=2){msg('ได้รับยอดแล้ว ขอบคุณที่ช่วยออกค่าเช่านะ');setTimeout(()=>location.reload(),1800);return;}
+  if(++k>=12){msg('ยังไม่เห็นยอด — ถ้าจ่ายแล้วรอสักครู่แล้วกด "เช็คสถานะ" ที่รายการล่าสุด');return;}
+  setTimeout(tick,4000);};tick();})();
+})();
+"""
+
+
+def render_donate(catalog: dict, meta: dict, user: dict = None, csrf: str = "", login: bool = False,
+                  notice: str = "", nonce: str = "", orders: list = None, enabled: bool = True,
+                  admin_items: list = None, season: dict = None, me: dict = None) -> str:
+    """หน้า Donate ตัวใหม่ (T-211 รอบแก้ 2) — 5 ส่วนเล่าเรื่องจากบนลงล่าง สร้างจากข้อมูลจริงทั้งหมด
+
+    season: WebShop.season_public() · me: WebShop.season_me(uid) (None = ยังไม่ล็อกอิน)
+    catalog/orders/enabled: ของเดิมจาก donate_catalog() / donate_orders() — ทางจ่ายเงินไม่เปลี่ยน
+    """
+    e = html.escape
+    orders = orders or []
+    sn = season if isinstance(season, dict) else {}
+    me = me if isinstance(me, dict) else {}
+    on = bool(sn.get("on"))
+    bar = sn.get("bar") or {}
+    tgt = sn.get("target") or {}
+    segs = sn.get("segments") or []
+    cuts = list(sn.get("tiers") or DEFAULT_TIERS)
+    names = list(sn.get("tier_names") or TIER_DEFS)
+    fee_bps = int(sn.get("fee_bps") or 0) if on else DEFAULT_FEE_BPS
+    items = [i for i in (catalog.get("items") or []) if i.get("active", True)]
+    my_tier = int(me.get("tier") or 0) if me.get("on") else 0
+    editor = bool(user and user.get("editor") and admin_items is not None)
+
+    give, gauge_css, radios = _day_give(catalog, items, cuts, on, fee_bps, bar, me, user, login,
+                                        enabled, orders, e)
+    head_notice = ""
+    if notice or meta.get("notice"):
+        head_notice = f"<div class='wrap'><p class='msg'>{e(notice or meta.get('notice') or '')}</p></div>"
+    if not on:
+        head_notice += ("<div class='wrap'><p class='msg'>ยังไม่เปิดรอบซีซัน — ยอดที่จ่ายช่วงนี้"
+                        "จะยังไม่ถูกนับเข้าหลอดหรือขั้นสมาชิก</p></div>")
+
+    modes = ("<input class='vh' type='radio' name='mode' id='m-auto' checked>"
+             "<input class='vh' type='radio' name='mode' id='m-light'>"
+             "<input class='vh' type='radio' name='mode' id='m-dark'>")
+    # CSS ก้อนเล็กที่ต้องคิดจากตัวเลขจริง: ส่วนของคุณบนหลอดต่อยอดสำเร็จรูปแต่ละปุ่ม (ไม่มีค่าสีในนี้)
+    page_css = f"<style>{gauge_css}</style>" if gauge_css else ""
+    state = {"csrf": csrf if user else "", "min": int(catalog.get("min") or 0),
+             "topup_max": int(catalog.get("topup_max") or 0), "rate": int(catalog.get("rate") or 0),
+             "fee_bps": fee_bps, "cuts": [int(c) for c in cuts],
+             "tier_names": [str(t.get("name") or "") for t in names],
+             "paid": int(me.get("paid") or 0) if me.get("on") else 0,
+             "tier": int(me.get("tier") or 0) if me.get("on") else 0,
+             "left": int(bar.get("left") or 0) if on else 0, "orders": orders}
+    title = f"ช่วยออกค่าเช่าเซิฟ · {meta.get('title') or 'Cookie Cheetah'}"
+    desc = ("ซื้อเวลานอนให้คนดูแลเซิฟ Cookie Cheetah — เปิดบิลค่าใช้จ่ายของเซิฟทุกบรรทัด "
+            "พร้อมหลอดซีซันและของตอบแทนตามขั้น")
+    return (_day_head(title, desc, e) + page_css + "</head><body>"
+            + modes + "".join(radios)
+            + _day_top(user, login, e) + "<main>" + head_notice
+            + _day_hero(on, sn, bar, e) + give
+            + _day_bill(on, sn, segs, tgt, fee_bps, e)
+            + _day_tiers(cuts, names, my_tier, on, e)
+            + "</main>" + _day_foot(meta, editor, e)
+            + f"<script type='application/json' id='state'>{json_for_html(state)}</script>"
+            + f"<script nonce='{e(nonce)}'>{DAY_JS}</script></body></html>")
