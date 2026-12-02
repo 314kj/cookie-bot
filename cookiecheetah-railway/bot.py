@@ -41,6 +41,7 @@ from discord import app_commands, ui
 
 import faq_engine
 import ckx_link
+import season
 import web_catalog
 import web_site
 
@@ -618,6 +619,60 @@ class Database:
                 sent_by INTEGER,
                 admin_msg_id INTEGER
             );
+            -- ซีซันโดเนท (T-213) · เงินเป็นสตางค์ · การคิดเลขอยู่ใน season.py
+            CREATE TABLE IF NOT EXISTS seasons(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                months INTEGER NOT NULL DEFAULT 3,          -- Pie ตั้งเองต่อรอบ ห้ามฝังไว้ในโค้ด
+                fee_bps INTEGER NOT NULL DEFAULT 200,       -- ค่าธรรมเนียม 200 = 2%
+                tiers TEXT NOT NULL DEFAULT '',             -- JSON 4 จุดตัดขั้น (สตางค์)
+                carry_in INTEGER NOT NULL DEFAULT 0,        -- ยอดที่ทบมาจากซีซันก่อน
+                status TEXT NOT NULL DEFAULT 'open',        -- open = ซีซันที่กำลังวิ่ง · closed = ปิดแล้ว
+                note TEXT NOT NULL DEFAULT '',
+                started_at TEXT NOT NULL,
+                closed_at TEXT,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS season_costs(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                season_id INTEGER NOT NULL,
+                label TEXT NOT NULL,
+                amount INTEGER NOT NULL DEFAULT 0,          -- ทุกเดือน = ต่อเดือน · ครั้งเดียว = ทั้งก้อน
+                every_month INTEGER NOT NULL DEFAULT 1,     -- 1 = ทุกเดือน · 0 = ครั้งเดียวจบ
+                color TEXT NOT NULL DEFAULT 'c0',
+                note TEXT NOT NULL DEFAULT '',
+                sort INTEGER NOT NULL DEFAULT 0,
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_costs_season ON season_costs(season_id, sort, id);
+            -- ยอดสะสมต่อคนต่อซีซัน — คนละค่ากับแต้มคุกกี้คงเหลือ (wallets.balance)
+            CREATE TABLE IF NOT EXISTS season_members(
+                season_id INTEGER NOT NULL,
+                discord_id INTEGER NOT NULL,
+                paid INTEGER NOT NULL DEFAULT 0,            -- ที่ผู้เล่นจ่าย (ก่อนหัก) -> คิดขั้น
+                net INTEGER NOT NULL DEFAULT 0,             -- ที่เข้าเซิฟ (หลังหัก) -> คิดหลอด
+                tier INTEGER NOT NULL DEFAULT 0,            -- ขั้นที่ถึงแล้ว ไม่ลดกลางทาง
+                first_at TEXT,
+                last_at TEXT,
+                PRIMARY KEY(season_id, discord_id)
+            );
+            -- 1 ออเดอร์ = 1 แถว (กันนับซ้ำ) · เก็บไว้ให้ T-216 ทำบันทึกย้อนหลัง
+            CREATE TABLE IF NOT EXISTS season_pays(
+                season_id INTEGER NOT NULL,
+                order_id INTEGER NOT NULL,
+                discord_id INTEGER NOT NULL,
+                paid INTEGER NOT NULL,
+                net INTEGER NOT NULL,
+                fee_bps INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'paid',        -- paid | refunded
+                at TEXT NOT NULL,
+                refunded_at TEXT,
+                refunded_by INTEGER,
+                PRIMARY KEY(season_id, order_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_pays_user ON season_pays(season_id, discord_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_pays_order ON season_pays(order_id);
             """
         )
         # ฐานข้อมูลจากเวอร์ชันก่อน: เติมคอลัมน์ที่ยังไม่มี (ข้อมูลเดิมไม่หาย)
@@ -924,6 +979,185 @@ class Database:
     def ledger_recent(self, discord_id, limit=8):
         return self.conn.execute("SELECT * FROM ledger WHERE discord_id=? ORDER BY id DESC LIMIT ?",
                                  (discord_id, limit)).fetchall()
+
+    # --- ซีซันโดเนท (T-213) ---------------------------------------------------
+    # ยอดสะสม "ต่อซีซัน" อยู่ใน season_members แยกจาก wallets.balance (แต้มคงเหลือ)
+    # แต้มที่ผู้เล่นมีอยู่ก่อนระบบนี้จึงไม่ถูกนับเข้าขั้นสมาชิก ตามที่ Pie สั่ง
+
+    def season_open(self):
+        """ซีซันที่กำลังวิ่งอยู่ (ไม่มี = ยังไม่เปิดซีซัน)"""
+        return self.conn.execute("SELECT * FROM seasons WHERE status='open' ORDER BY id DESC LIMIT 1").fetchone()
+
+    def season_get(self, season_id):
+        return self.conn.execute("SELECT * FROM seasons WHERE id=?", (season_id,)).fetchone()
+
+    def season_last_closed(self):
+        """ซีซันที่ปิดล่าสุด — ใช้หาส่วนเกินที่ต้องทบ ตอนเปิดซีซันใหม่หลังกดปิดไปก่อนแล้ว"""
+        return self.conn.execute(
+            "SELECT * FROM seasons WHERE status='closed' ORDER BY id DESC LIMIT 1").fetchone()
+
+    def seasons(self, limit=50):
+        return self.conn.execute("SELECT * FROM seasons ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+    def season_create(self, name, months, fee_bps, tiers, carry_in=0, note="") -> int:
+        """เปิดซีซันใหม่ — ปิดซีซันที่ค้างอยู่ให้ก่อน แล้วทบส่วนเกินของมันมาเป็น carry_in"""
+        now = self._now()
+        with self.conn:
+            self.conn.execute("UPDATE seasons SET status='closed', closed_at=?, updated_at=? WHERE status='open'",
+                              (now, now))
+            return self.conn.execute(
+                "INSERT INTO seasons(name, months, fee_bps, tiers, carry_in, note, started_at, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (name, int(months), int(fee_bps), season.dump_tiers(tiers), int(carry_in), note, now, now)).lastrowid
+
+    def season_update(self, season_id, **fields):
+        allowed = {"name", "months", "fee_bps", "tiers", "carry_in", "note", "status"}
+        sets = {k: v for k, v in fields.items() if k in allowed and v is not None}
+        if not sets:
+            return
+        sets["updated_at"] = self._now()
+        if sets.get("status") == "closed":
+            sets["closed_at"] = self._now()
+        cols = ", ".join(f"{k}=?" for k in sets)
+        with self.conn:
+            self.conn.execute(f"UPDATE seasons SET {cols} WHERE id=?", (*sets.values(), season_id))
+
+    # --- รายจ่ายของซีซัน (แอดมินกรอกเองบนเว็บ ไม่จำกัดจำนวนรายการ) ---
+    def season_costs(self, season_id, active_only=False):
+        q = "SELECT * FROM season_costs WHERE season_id=?" + (" AND active=1" if active_only else "")
+        return self.conn.execute(q + " ORDER BY sort, id", (season_id,)).fetchall()
+
+    def season_cost_get(self, cost_id):
+        return self.conn.execute("SELECT * FROM season_costs WHERE id=?", (cost_id,)).fetchone()
+
+    def season_cost_add(self, season_id, label, amount, every_month=1, color="c0", note="") -> int:
+        with self.conn:
+            nxt = self.conn.execute("SELECT COALESCE(MAX(sort), 0) + 1 FROM season_costs WHERE season_id=?",
+                                    (season_id,)).fetchone()[0]
+            return self.conn.execute(
+                "INSERT INTO season_costs(season_id, label, amount, every_month, color, note, sort, created_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (season_id, label, int(amount), 1 if every_month else 0, color, note, nxt,
+                 self._now())).lastrowid
+
+    def season_cost_count(self, season_id) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM season_costs WHERE season_id=?", (season_id,)).fetchone()[0]
+
+    def season_cost_update(self, cost_id, **fields):
+        allowed = {"label", "amount", "every_month", "color", "note", "sort", "active"}
+        sets = {k: v for k, v in fields.items() if k in allowed and v is not None}
+        if not sets:
+            return
+        cols = ", ".join(f"{k}=?" for k in sets)
+        with self.conn:
+            self.conn.execute(f"UPDATE season_costs SET {cols} WHERE id=?", (*sets.values(), cost_id))
+
+    def season_cost_delete(self, cost_id) -> bool:
+        with self.conn:
+            return self.conn.execute("DELETE FROM season_costs WHERE id=?", (cost_id,)).rowcount > 0
+
+    def season_cost_swap(self, cost_id, other_id):
+        with self.conn:
+            a = self.conn.execute("SELECT sort FROM season_costs WHERE id=?", (cost_id,)).fetchone()
+            b = self.conn.execute("SELECT sort FROM season_costs WHERE id=?", (other_id,)).fetchone()
+            if a is None or b is None:
+                return
+            self.conn.execute("UPDATE season_costs SET sort=? WHERE id=?", (b[0], cost_id))
+            self.conn.execute("UPDATE season_costs SET sort=? WHERE id=?", (a[0], other_id))
+
+    # --- เงินที่เข้ามาในซีซัน ---
+    def season_member(self, season_id, discord_id):
+        return self.conn.execute("SELECT * FROM season_members WHERE season_id=? AND discord_id=?",
+                                 (season_id, discord_id)).fetchone()
+
+    def season_members(self, season_id, limit=200):
+        return self.conn.execute(
+            "SELECT * FROM season_members WHERE season_id=? AND paid > 0 ORDER BY paid DESC, last_at LIMIT ?",
+            (season_id, limit)).fetchall()
+
+    def season_totals(self, season_id) -> dict:
+        row = self.conn.execute(
+            "SELECT COALESCE(SUM(paid), 0) AS paid, COALESCE(SUM(net), 0) AS net, COUNT(*) AS people "
+            "FROM season_members WHERE season_id=? AND paid > 0", (season_id,)).fetchone()
+        return {"paid": row["paid"], "net": row["net"], "people": row["people"]}
+
+    def season_tier_counts(self, season_id) -> dict:
+        rows = self.conn.execute(
+            "SELECT tier, COUNT(*) AS n FROM season_members WHERE season_id=? AND paid > 0 GROUP BY tier",
+            (season_id,)).fetchall()
+        return {str(r["tier"]): r["n"] for r in rows}
+
+    def season_pays(self, season_id, limit=200):
+        return self.conn.execute("SELECT * FROM season_pays WHERE season_id=? ORDER BY order_id DESC LIMIT ?",
+                                 (season_id, limit)).fetchall()
+
+    def season_pay_of_order(self, order_id):
+        return self.conn.execute("SELECT * FROM season_pays WHERE order_id=?", (order_id,)).fetchone()
+
+    def season_record(self, season_id, order_id, discord_id, paid, fee_bps, tiers) -> Optional[dict]:
+        """บันทึกเงินที่จ่ายเข้ามา 1 ออเดอร์ · ออเดอร์เดิมบันทึกซ้ำไม่ได้ (คืน None)
+
+        paid = ยอดที่ผู้เล่นจ่าย (คิดขั้น) · net = หลังหักค่าธรรมเนียม (คิดหลอด)
+        """
+        paid = max(0, int(paid or 0))
+        if paid <= 0:
+            return None
+        net = season.net_of(paid, fee_bps)
+        now = self._now()
+        with self.conn:
+            if self.conn.execute("SELECT 1 FROM season_pays WHERE order_id=?", (order_id,)).fetchone():
+                return None
+            self.conn.execute(
+                "INSERT INTO season_pays(season_id, order_id, discord_id, paid, net, fee_bps, at) "
+                "VALUES(?,?,?,?,?,?,?)", (season_id, order_id, discord_id, paid, net, int(fee_bps), now))
+            self.conn.execute(
+                "INSERT INTO season_members(season_id, discord_id, paid, net, tier, first_at, last_at) "
+                "VALUES(?,?,0,0,0,?,?) ON CONFLICT(season_id, discord_id) DO NOTHING",
+                (season_id, discord_id, now, now))
+            self.conn.execute(
+                "UPDATE season_members SET paid = paid + ?, net = net + ?, last_at = ? "
+                "WHERE season_id=? AND discord_id=?", (paid, net, now, season_id, discord_id))
+            row = self.conn.execute("SELECT paid, net, tier FROM season_members WHERE season_id=? AND discord_id=?",
+                                    (season_id, discord_id)).fetchone()
+            before = int(row["tier"])
+            tier = max(before, season.tier_of(row["paid"], tiers))
+            if tier != before:
+                self.conn.execute("UPDATE season_members SET tier=? WHERE season_id=? AND discord_id=?",
+                                  (tier, season_id, discord_id))
+        return {"paid": row["paid"], "net": row["net"], "tier": tier, "tier_before": before,
+                "added": paid, "added_net": net, "tier_up": tier > before}
+
+    def season_refund(self, order_id, by=None, tiers=None) -> Optional[dict]:
+        """บันทึกว่าออเดอร์นี้คืนเงินไปแล้ว (Stripe คืนเงินเอง บอทมองไม่เห็น แอดมินต้องกดบันทึก)
+
+        ถอนยอดออกจากทั้งหลอดและยอดสะสมของคนนั้น แล้วคิดขั้นใหม่จากยอดที่เหลือ
+        (ข้อยกเว้นเดียวของกฎ "ไม่ลดขั้นกลางทาง" — ไม่งั้นจ่ายแล้วขอคืนจะได้ขั้นฟรี)
+        แต้มคุกกี้ที่ให้ไปแล้วไม่แตะที่นี่ — bot เป็นคนตัดต่อ (ดู season_refund_cookies)
+        """
+        now = self._now()
+        with self.conn:
+            pay = self.conn.execute("SELECT * FROM season_pays WHERE order_id=?", (order_id,)).fetchone()
+            if pay is None or pay["status"] == "refunded":
+                return None
+            cut = tiers or season.load_tiers(
+                (self.conn.execute("SELECT tiers FROM seasons WHERE id=?", (pay["season_id"],)).fetchone()
+                 or {"tiers": ""})["tiers"])
+            self.conn.execute("UPDATE season_pays SET status='refunded', refunded_at=?, refunded_by=? "
+                              "WHERE order_id=?", (now, by, order_id))
+            self.conn.execute(
+                "UPDATE season_members SET paid = MAX(0, paid - ?), net = MAX(0, net - ?), last_at = ? "
+                "WHERE season_id=? AND discord_id=?",
+                (pay["paid"], pay["net"], now, pay["season_id"], pay["discord_id"]))
+            row = self.conn.execute("SELECT paid, net, tier FROM season_members WHERE season_id=? AND discord_id=?",
+                                    (pay["season_id"], pay["discord_id"])).fetchone()
+            before = int(row["tier"]) if row else 0
+            tier = season.refunded_tier(row["paid"] if row else 0, cut)
+            if row is not None and tier != before:
+                self.conn.execute("UPDATE season_members SET tier=? WHERE season_id=? AND discord_id=?",
+                                  (tier, pay["season_id"], pay["discord_id"]))
+        return {"season_id": pay["season_id"], "discord_id": pay["discord_id"], "paid": pay["paid"],
+                "net": pay["net"], "left": row["paid"] if row else 0, "tier": tier, "tier_before": before,
+                "tier_down": tier < before}
 
     # --- วงล้อรายวัน ---
     def spin_pool(self, active_only=True):
@@ -3359,11 +3593,44 @@ async def _sync_payment_locked(order_id: int) -> str:
     return "pending"
 
 
+async def season_on_paid(guild, order, amount):
+    """จ่ายเงินสำเร็จ -> บันทึกเข้าซีซันที่กำลังวิ่ง (ออเดอร์เดิมบันทึกซ้ำไม่ได้)
+
+    หลอดนับเงินที่เข้าเซิฟหลังหักค่าธรรมเนียม · ขั้นสมาชิกนับยอดที่ผู้เล่นจ่าย (ก่อนหัก)
+
+    ห้ามโยน exception ออกไป: ตัวเรียก (_sync_payment_locked) จะไม่คืน 'paid_now'
+    แล้วการเติมคุกกี้/ส่งของเข้าเกมของออเดอร์ที่จ่ายเงินแล้วจะไม่ถูกเรียกเลย
+    """
+    try:
+        s = db.season_open()
+        if s is None:  # ยังไม่เปิดซีซัน — ไม่เดาว่าเป็นซีซันไหน บอก Pie ให้เปิดก่อน
+            await log_to(guild, cfg.donate_log or cfg.mod_logs, discord.Embed(
+                color=COLOR_BAD, description=f"⚠️ Donate #{order['id']:04d} {fmt_baht(amount)} "
+                                             f"ยังไม่ถูกนับเข้าซีซัน เพราะยังไม่ได้เปิดซีซันที่หน้า /season"))
+            return
+        tiers = season.load_tiers(s["tiers"])
+        res = db.season_record(s["id"], order["id"], order["owner_id"], amount, s["fee_bps"], tiers)
+        if res is None:
+            return
+        view = season.member_view(res["paid"], res["net"], res["tier"], tiers)
+        text = (f"🍪 Donate #{order['id']:04d} · <@{order['owner_id']}> · เข้าเซิฟ {fmt_baht(res['added_net'])} "
+                f"(จ่าย {fmt_baht(res['added'])}) · ซีซัน **{s['name']}** รวมของคนนี้ {fmt_baht(res['paid'])}")
+        if res["tier_up"]:
+            text += f"\n🎉 ขึ้นขั้น **{view['emoji']} {view['name']}** แล้ว"
+        await log_to(guild, cfg.donate_log or cfg.mod_logs,
+                     discord.Embed(color=COLOR_OK, description=text, timestamp=datetime.now(timezone.utc)))
+    except Exception:  # noqa: BLE001
+        log.exception("บันทึกยอดเข้าซีซันไม่สำเร็จ (Donate #%s) — เงินเข้าแล้วแต่ยังไม่ถูกนับเข้าหลอด/ขั้น",
+                      order["id"])
+
+
 async def on_paid(guild, order, session):
     paid_at = datetime.now(timezone.utc).isoformat()
     db.order_update(order["id"], status="paid", paid_at=paid_at)
     order = db.order_get(order["id"])
     lines = lines_of(order)
+    amount = session.get("amount_total") or order["total"]
+    await season_on_paid(guild, order, amount)  # ก่อนเช็ค guild: เงินต้องถูกนับแม้ Discord ใช้ไม่ได้
     if guild is None:
         return
     thread = await get_thread(guild, order["thread_id"], unarchive=True)
@@ -3382,7 +3649,6 @@ async def on_paid(guild, order, session):
             db.order_update(order["id"], paid_message_id=msg.id)
         except discord.HTTPException as e:
             log.error("ส่งการ์ดยืนยันการจ่ายไม่ได้ (order %s): %s", order["id"], e)
-    amount = session.get("amount_total") or order["total"]
     email = (session.get("customer_details") or {}).get("email") or "—"
     await log_to(guild, cfg.donate_log or cfg.mod_logs, discord.Embed(
         color=COLOR_OK, timestamp=datetime.now(timezone.utc),
@@ -5096,6 +5362,18 @@ def donate_progress(order, lines: list) -> list:
     return out or [{"k": "ok" if delivered else "wait", "t": "ส่งของครบแล้ว" if delivered else "รอแอดมินส่งของ"}]
 
 
+def season_brief(s) -> dict:
+    """ซีซัน 1 แถวสำหรับหน้าแอดมิน · ยอดรวมคิดจากที่บันทึกไว้จริง"""
+    totals = db.season_totals(s["id"])
+    t = season.target(db.season_costs(s["id"]), s["months"], s["fee_bps"])
+    bar = season.bar(t["total"], totals["net"], s["carry_in"])
+    return {"id": s["id"], "name": s["name"], "months": s["months"], "fee_bps": s["fee_bps"],
+            "status": s["status"], "carry_in": s["carry_in"], "started_at": s["started_at"],
+            "closed_at": s["closed_at"], "target": t["total"], "net": totals["net"], "paid": totals["paid"],
+            "people": totals["people"], "pct": bar["pct"], "carry_out": bar["carry_out"],
+            "tiers": list(season.load_tiers(s["tiers"]))}
+
+
 def donate_brief(order) -> dict:
     """ออเดอร์ 1 รายการสำหรับหน้าเว็บ (ของเจ้าของเท่านั้น)"""
     lines = lines_of(order)
@@ -5690,6 +5968,233 @@ class WebShop:
     def donate_orders(uid: int) -> list:
         return [donate_brief(o) for o in db.orders_of(uid, 8)]
 
+    # ---------------- ซีซันโดเนท (T-213) ----------------
+    @staticmethod
+    def season_state() -> dict:
+        """ซีซันที่กำลังวิ่ง + รายจ่าย + เป้า + หลอด + ส่วนเกินที่จะทบซีซันหน้า"""
+        s = db.season_open()
+        if s is None:
+            return {"season": None, "tiers": list(season.DEFAULT_TIERS), "tier_names": list(season.TIERS),
+                    "costs": [], "seasons": [season_brief(x) for x in db.seasons(20)],
+                    "defaults": {"months": season.DEFAULT_MONTHS, "fee_bps": season.DEFAULT_FEE_BPS,
+                                 "tiers": list(season.DEFAULT_TIERS)}}
+        tiers = season.load_tiers(s["tiers"])
+        costs = db.season_costs(s["id"])
+        t = season.target(costs, s["months"], s["fee_bps"])
+        totals = db.season_totals(s["id"])
+        bar = season.bar(t["total"], totals["net"], s["carry_in"])
+        return {
+            "season": {"id": s["id"], "name": s["name"], "months": s["months"], "fee_bps": s["fee_bps"],
+                       "carry_in": s["carry_in"], "note": s["note"], "status": s["status"],
+                       "started_at": s["started_at"]},
+            "tiers": list(tiers), "tier_names": list(season.TIERS),
+            "costs": [{"id": c["id"], "label": c["label"], "amount": c["amount"],
+                       "every_month": c["every_month"], "color": c["color"], "note": c["note"],
+                       "active": c["active"]} for c in costs],
+            "target": t, "bar": bar, "segments": season.segments(costs, s["months"], s["fee_bps"]),
+            "totals": totals, "tier_counts": db.season_tier_counts(s["id"]),
+            "seasons": [season_brief(x) for x in db.seasons(20)],
+            "defaults": {"months": season.DEFAULT_MONTHS, "fee_bps": season.DEFAULT_FEE_BPS,
+                         "tiers": list(season.DEFAULT_TIERS)}}
+
+    @staticmethod
+    def season_carry_source() -> tuple:
+        """ซีซันที่จะเอาส่วนเกินมาทบ + ยอดที่ทบได้
+
+        ซีซันที่เปิดอยู่ ถ้าไม่มี (กดปิดไปแล้ว) ใช้ซีซันที่ปิดล่าสุด
+        ไม่งั้นลำดับ "ปิดซีซัน -> เปิดซีซันใหม่" จะทำให้ยอดทบหายเป็น 0
+        """
+        s = db.season_open() or db.season_last_closed()
+        if s is None:
+            return None, 0
+        t = season.target(db.season_costs(s["id"]), s["months"], s["fee_bps"])
+        return s, season.bar(t["total"], db.season_totals(s["id"])["net"], s["carry_in"])["carry_out"]
+
+    @staticmethod
+    def season_api(uid: int = 0) -> dict:
+        """ของที่ส่งออกทาง /api/season — เปิดรายจ่ายรายบรรทัดให้คนนอกเห็นด้วย
+
+        Pie ตัดสิน 2 ธ.ค. (T-213 ข้อ 1 = ข): เปิดทุกบรรทัด ไม่ใช่แค่ยอดรวมกับหมวดกว้างๆ
+        (กลับข้อเดิมใน T-211) · ยอดรายคนและชื่อคนยังไม่ส่งออก
+        ส่วนของตัวเอง ("me") ส่งเฉพาะคนที่ล็อกอินเท่านั้น
+        """
+        out = {"season": WebShop.season_public()}
+        if uid:
+            out["me"] = WebShop.season_me(uid)
+        return out
+
+    @staticmethod
+    def season_public() -> dict:
+        """ของที่หน้า Donate (T-211) ต้องใช้ — ไม่มีชื่อใคร ไม่มียอดรายคน"""
+        st = WebShop.season_state()
+        if st.get("season") is None:
+            return {"on": False}
+        return {"on": True, "name": st["season"]["name"], "months": st["season"]["months"],
+                "fee_bps": st["season"]["fee_bps"], "target": st["target"], "bar": st["bar"],
+                "segments": st["segments"], "tiers": st["tiers"], "tier_names": st["tier_names"],
+                "people": st["totals"]["people"], "carry_in": st["season"]["carry_in"],
+                "carry_out": st["bar"]["carry_out"]}
+
+    @staticmethod
+    def season_me(uid: int) -> dict:
+        """ยอดสะสม + ขั้นของคนนี้ "ในซีซันนี้" — คนละค่ากับแต้มคุกกี้คงเหลือ"""
+        s = db.season_open()
+        if s is None:
+            return {"on": False}
+        tiers = season.load_tiers(s["tiers"])
+        m = db.season_member(s["id"], uid)
+        view = season.member_view(m["paid"] if m else 0, m["net"] if m else 0, m["tier"] if m else 0, tiers)
+        return {"on": True, "season": s["name"], **view}
+
+    async def admin_season(self, uid: int, data: dict) -> tuple:
+        """หน้า /season ของแอดมิน: ตั้งค่าซีซัน · รายจ่าย · เปิด/ปิดซีซัน · บันทึกคืนเงิน"""
+        def fail(status, msg):
+            return status, {"ok": False, "error": msg}
+
+        member = await self._editor(uid)
+        if member is None:
+            return fail(403, "บัญชีนี้แก้ซีซันไม่ได้")
+        action = str(data.get("action") or "")
+        guild = bot.get_guild(cfg.guild_id)
+        try:
+            return await self._season_action(member, guild, action, data)
+        except season.SeasonError as e:
+            return fail(400, str(e))
+        except sqlite3.Error as e:
+            log.error("แก้ซีซันไม่สำเร็จ (%s): %s", action, e)
+            return fail(500, "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง")
+
+    async def _season_action(self, member, guild, action: str, data: dict) -> tuple:
+        def fail(status, msg):
+            return status, {"ok": False, "error": msg}
+
+        def cost_of(raw):
+            try:
+                cost_id = int(str(raw).strip())
+            except (TypeError, ValueError):
+                return None
+            row = db.season_cost_get(cost_id)
+            return row if row is not None and row["season_id"] == s["id"] else None
+
+        s = db.season_open()
+
+        if action == "open":  # เปิดซีซันใหม่ (ซีซันที่ค้างอยู่ถูกปิดให้ + ทบส่วนเกินมาให้)
+            prev, carry = self.season_carry_source()
+            months = season.clean_months(data.get("months") or season.DEFAULT_MONTHS)
+            fee_bps = season.clean_percent(data.get("fee") if str(data.get("fee") or "").strip() else "2")
+            tiers = self._season_tiers(data, prev)  # ไม่ส่งจุดตัดมา = ใช้ค่าของซีซันก่อน ไม่รีเซ็ตเงียบๆ
+            sid = db.season_create(season.clean_name(data.get("name")), months, fee_bps, tiers, carry,
+                                   season.clean_note(data.get("note")))
+            await mod_log(guild, f"🗓️ {member.mention} เปิดซีซันโดเนทใหม่ · {months} เดือน"
+                                 + (f" · ทบมาจากซีซันก่อน {fmt_baht(carry)}" if carry else ""))
+            return 200, {"ok": True, "id": sid, "carry_in": carry}
+
+        if s is None:
+            return fail(409, "ยังไม่ได้เปิดซีซัน — กด \"เปิดซีซันใหม่\" ก่อน")
+
+        # แท็บที่ค้างไว้จากซีซันก่อน: กันเขียนทับค่าของซีซันใหม่ด้วยค่าเก่า
+        sent = str(data.get("season_id") or "").strip()
+        if sent and sent != str(s["id"]):
+            return fail(409, "หน้านี้เป็นของซีซันก่อน (มีการเปิดซีซันใหม่ไปแล้ว) รีเฟรชหน้าก่อนแล้วแก้ใหม่")
+
+        if action == "save":  # ตั้งค่าซีซันที่กำลังวิ่ง
+            fields = {"name": season.clean_name(data.get("name")),
+                      "months": season.clean_months(data.get("months")),
+                      "note": season.clean_note(data.get("note"))}
+            if str(data.get("fee") or "").strip() != "":
+                fields["fee_bps"] = season.clean_percent(data["fee"])
+            if str(data.get("carry_in") or "").strip() != "":
+                fields["carry_in"] = season.clean_amount(data["carry_in"], "ยอดที่ทบมา")
+            fields["tiers"] = season.dump_tiers(self._season_tiers(data, s))
+            db.season_update(s["id"], **fields)
+            await mod_log(guild, f"🗓️ {member.mention} แก้ค่าซีซัน **{fields['name']}** "
+                                 f"({fields['months']} เดือน)")
+            return 200, {"ok": True}
+
+        if action == "close":  # ปิดซีซัน — ส่วนเกินไปเป็นยอดทบของซีซันหน้า
+            st = self.season_state()
+            db.season_update(s["id"], status="closed")
+            await mod_log(guild, f"🗓️ {member.mention} ปิดซีซัน **{s['name']}** · เข้าเซิฟ "
+                                 f"{fmt_baht(st['totals']['net'])} · ทบซีซันหน้า "
+                                 f"{fmt_baht(st['bar']['carry_out'])}")
+            return 200, {"ok": True, "carry_out": st["bar"]["carry_out"]}
+
+        if action == "cost-add":
+            if db.season_cost_count(s["id"]) >= season.COST_MAX:
+                return fail(400, f"รายจ่ายได้สูงสุด {season.COST_MAX} รายการ")
+            label = season.clean_label(data.get("label"))
+            db.season_cost_add(s["id"], label, season.clean_amount(data.get("amount"), "ยอดรายจ่าย"),
+                               1 if str(data.get("every_month") or "1") in ("1", "true", "on") else 0,
+                               season.clean_color(data.get("color")), season.clean_note(data.get("note")))
+            await mod_log(guild, f"💸 {member.mention} เพิ่มรายจ่ายซีซัน `{label}`")
+            return 200, {"ok": True}
+
+        if action in ("cost-save", "cost-delete", "cost-up", "cost-down"):
+            cost = cost_of(data.get("id"))
+            if cost is None:
+                return fail(404, "ไม่พบรายจ่ายนี้แล้ว รีเฟรชหน้า")
+            if action == "cost-delete":
+                db.season_cost_delete(cost["id"])
+                await mod_log(guild, f"💸 {member.mention} ลบรายจ่ายซีซัน `{cost['label']}`")
+                return 200, {"ok": True}
+            if action in ("cost-up", "cost-down"):
+                rows = list(db.season_costs(s["id"]))
+                at = next((i for i, r in enumerate(rows) if r["id"] == cost["id"]), None)
+                to = (at - 1) if action == "cost-up" else (at + 1)
+                if at is not None and 0 <= to < len(rows):
+                    db.season_cost_swap(cost["id"], rows[to]["id"])
+                return 200, {"ok": True}
+            fields = {"label": season.clean_label(data.get("label")),
+                      "color": season.clean_color(data.get("color")),
+                      "note": season.clean_note(data.get("note")),
+                      "amount": season.clean_amount(data.get("amount"), "ยอดรายจ่าย"),
+                      "every_month": 1 if str(data.get("every_month") or "0") in ("1", "true", "on") else 0,
+                      "active": 1 if str(data.get("active") or "1") in ("1", "true", "on") else 0}
+            db.season_cost_update(cost["id"], **fields)
+            await mod_log(guild, f"💸 {member.mention} แก้รายจ่ายซีซัน `{fields['label']}`")
+            return 200, {"ok": True}
+
+        if action == "refund":  # Stripe คืนเงินเอง บอทมองไม่เห็น -> แอดมินกดบันทึกที่นี่
+            try:
+                order_id = int(str(data.get("order") or "").strip().lstrip("#").lstrip("0") or 0)
+            except (TypeError, ValueError):
+                return fail(400, "เลขออเดอร์ไม่ถูกต้อง")
+            pay = db.season_pay_of_order(order_id)
+            if pay is None:
+                return fail(404, "ออเดอร์นี้ไม่ได้ถูกนับเข้าซีซันไหน")
+            if pay["status"] == "refunded":
+                return fail(409, "ออเดอร์นี้บันทึกคืนเงินไปแล้ว")
+            res = db.season_refund(order_id, by=member.id)
+            if res is None:
+                return fail(409, "บันทึกคืนเงินไม่สำเร็จ ลองรีเฟรชหน้า")
+            order = db.order_get(order_id)
+            cookies = 0
+            if order is not None and order["cookies_given"]:
+                cookies = sum(int(line.get("cookies") or 0) * int(line["qty"]) for line in lines_of(order))
+                if cookies:  # ติดลบได้ หนี้ติดตัวไป ของที่ได้ไปแล้วไม่ถูกยึดคืน
+                    db.cookies_add(res["discord_id"], -cookies, "refund", ref=f"rfd-{order_id}",
+                                   note=f"คืนเงิน Donate #{order_id:04d}", by=member.id, allow_negative=True)
+            await mod_log(guild, f"↩️ {member.mention} บันทึกคืนเงิน Donate #{order_id:04d} · "
+                                 f"<@{res['discord_id']}> · ถอน {fmt_baht(res['paid'])} ออกจากซีซัน"
+                                 + (f" · ตัดคืน {cookies:,} 🍪" if cookies else "")
+                                 + (" · ขั้นลดลง" if res["tier_down"] else ""))
+            if guild is not None:
+                await refresh_wallet(guild, res["discord_id"])
+            return 200, {"ok": True, "cookies": cookies, "tier": res["tier"], "tier_down": res["tier_down"]}
+
+        return fail(400, "คำสั่งไม่ถูกต้อง")
+
+    @staticmethod
+    def _season_tiers(data: dict, current=None) -> tuple:
+        """จุดตัดขั้น 4 ค่าจากฟอร์ม (กรอกเป็นบาท) · ไม่ส่งมา = ใช้ค่าเดิม/ค่าเริ่มต้น"""
+        raw = [str(data.get(f"tier{i}") or "").strip() for i in range(1, len(season.TIERS) + 1)]
+        if not any(raw):
+            return season.load_tiers(current["tiers"]) if current is not None else season.DEFAULT_TIERS
+        old = season.load_tiers(current["tiers"]) if current is not None else season.DEFAULT_TIERS
+        cuts = [season.clean_amount(raw[i], "จุดตัดขั้น " + season.TIERS[i]["name"]) or old[i]
+                for i in range(len(season.TIERS))]
+        return season.clean_tiers(cuts)
+
     @staticmethod
     def _own_order(uid: int, data):
         oid = data.get("id") if isinstance(data, dict) else None
@@ -6054,9 +6559,14 @@ async def auto_fulfil(guild, order_id: int):
         lines = lines_of(order)
         cookies = sum(int(line.get("cookies") or 0) * int(line["qty"]) for line in lines)
         if cookies and not order["cookies_given"]:
-            ok, _ = db.cookies_add(order["owner_id"], cookies, "topup", ref=f"order-{order_id}",
-                                   note=f"Donate #{order_id:04d}")
-            db.order_update(order_id, cookies_given=1)
+            pay = db.season_pay_of_order(order_id)
+            if pay is not None and pay["status"] == "refunded":  # คืนเงินไปแล้ว ห้ามเติมคุกกี้ย้อนหลัง
+                log.warning("Donate #%s คืนเงินแล้ว — ไม่เติมคุกกี้ %s", order_id, cookies)
+                cookies = 0
+            else:
+                ok, _ = db.cookies_add(order["owner_id"], cookies, "topup", ref=f"order-{order_id}",
+                                       note=f"Donate #{order_id:04d}")
+                db.order_update(order_id, cookies_given=1)
         ckx_lines = order_ckx_lines(lines)
         if ckx_lines and not order["job_id"]:
             ingame = order_ingame(order)
