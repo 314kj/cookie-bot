@@ -87,10 +87,15 @@ SJS = r"""
 const S=JSON.parse(document.getElementById('state').textContent),D=S.season||{};
 const $=(s,el=document)=>el.querySelector(s);const $$=(s,el=document)=>[...el.querySelectorAll(s)];
 const B=v=>'฿'+(Math.round(v)/100).toLocaleString('th-TH',{maximumFractionDigits:2});
-const post=async(body)=>{const r=await fetch('/api/admin/season',{method:'POST',credentials:'same-origin',
- headers:{'Content-Type':'application/json','X-CSRF-Token':S.csrf},body:JSON.stringify(body)});
- let d={};try{d=await r.json();}catch(e){}if(r.status===401)location.reload();return{ok:r.ok&&d.ok,d};};
+const post=async(body)=>{try{
+ const r=await fetch('/api/admin/season',{method:'POST',credentials:'same-origin',
+  headers:{'Content-Type':'application/json','X-CSRF-Token':S.csrf},body:JSON.stringify(body)});
+ let d={};try{d=await r.json();}catch(e){}if(r.status===401)location.reload();return{ok:r.ok&&d.ok,d};
+ }catch(e){return{ok:false,d:{error:'ต่อไม่ติดหรือเว็บกำลังรีสตาร์ท รีเฟรชหน้าแล้วลองใหม่'}};}};
 const say=(el,msg,bad)=>{if(!el)return;el.textContent=msg||'';el.className=bad?'serr':'sok';};
+const run=async(msg,what,fn)=>{try{await fn();}catch(e){
+ say(msg,what+' — หน้าเว็บมีปัญหา รีเฟรชแล้วลองใหม่ (ถ้ายังไม่ได้ ส่งบรรทัดนี้ให้ Claude: '
+  +((e&&e.message)||e)+')',1);}};
 const satang=(v)=>{const n=parseFloat(String(v==null?'':v).replace(/,/g,''));return isFinite(n)&&n>0?Math.round(n*100):0;};
 
 // ---- เป้าซีซันคิดใหม่ทันทีตอนพิมพ์ (ยังไม่บันทึก)
@@ -110,33 +115,38 @@ recalc();
 
 // ---- ตั้งค่าซีซัน
 const setForm=$('#sSet');
-if(setForm)setForm.addEventListener('submit',async(ev)=>{ev.preventDefault();
+if(setForm)setForm.addEventListener('submit',(ev)=>{ev.preventDefault();
  const f=setForm.elements,msg=$('#sSetMsg');
- const body={action:'save',season_id:(D.season||{}).id,name:f.name.value,months:f.months.value,
-  fee:f.fee.value,carry_in:f.carry_in.value,note:f.note.value};
- for(let i=1;i<=4;i++)body['tier'+i]=f['tier'+i].value;
- say(msg,'กำลังบันทึก…');const{ok,d}=await post(body);
- if(ok)location.reload();else say(msg,d.error||'บันทึกไม่สำเร็จ',1);});
+ run(msg,'บันทึกไม่สำเร็จ',async()=>{
+  const body={action:'save',season_id:(D.season||{}).id,name:f.name.value,months:f.months.value,
+   fee:f.fee.value,carry_in:f.carry_in.value,note:f.note?f.note.value:''};
+  for(let i=1;i<=4;i++)body['tier'+i]=f['tier'+i].value;
+  say(msg,'กำลังบันทึก…');const{ok,d}=await post(body);
+  if(ok)location.reload();else say(msg,d.error||'บันทึกไม่สำเร็จ',1);});});
 
 // ---- รายจ่าย: เพิ่ม / แก้ / ลบ / เลื่อน
 const addForm=$('#sAdd');
-if(addForm)addForm.addEventListener('submit',async(ev)=>{ev.preventDefault();
+if(addForm)addForm.addEventListener('submit',(ev)=>{ev.preventDefault();
  const f=addForm.elements,msg=$('#sAddMsg');
- if(!f.label.value.trim()){say(msg,'ใส่ชื่อรายการก่อน',1);return;}
- say(msg,'กำลังเพิ่ม…');
- const{ok,d}=await post({action:'cost-add',season_id:(D.season||{}).id,label:f.label.value,
-  amount:f.amount.value,every_month:f.every_month.value,color:f.color.value,note:f.note.value});
- if(ok)location.reload();else say(msg,d.error||'เพิ่มไม่สำเร็จ',1);});
+ run(msg,'เพิ่มไม่สำเร็จ',async()=>{
+  if(!f.label.value.trim()){say(msg,'ใส่ชื่อรายการก่อน',1);return;}
+  say(msg,'กำลังเพิ่ม…');
+  const{ok,d}=await post({action:'cost-add',season_id:(D.season||{}).id,label:f.label.value,
+   amount:f.amount.value,every_month:f.every_month.value,color:f.color.value,
+   note:f.note?f.note.value:''});
+  if(ok)location.reload();else say(msg,d.error||'เพิ่มไม่สำเร็จ',1);});});
 
 $$('#sCosts tr[data-id]').forEach(tr=>{
  const id=tr.dataset.id,f=(n)=>$('[name="'+n+'"]',tr);
- const send=async(action,extra)=>{const msg=$('#sCostMsg');say(msg,'กำลังบันทึก…');
+ const send=async(action,extra)=>{const msg=$('#sCostMsg');
+  await run(msg,'บันทึกไม่สำเร็จ',async()=>{
+  say(msg,'กำลังบันทึก…');
   const body={action:action,id:id};
   if(action==='cost-save')Object.assign(body,{label:f('label').value,amount:f('amount').value,
    every_month:f('every_month').value,color:f('color').value,note:f('note')?f('note').value:'',
    active:f('active').checked?'1':'0'});
   Object.assign(body,extra||{});
-  const{ok,d}=await post(body);if(ok)location.reload();else say(msg,d.error||'บันทึกไม่สำเร็จ',1);};
+  const{ok,d}=await post(body);if(ok)location.reload();else say(msg,d.error||'บันทึกไม่สำเร็จ',1);});};
  $$('button[data-act]',tr).forEach(b=>b.addEventListener('click',()=>{
   const act=b.dataset.act;
   if(act==='cost-delete'&&!confirm('ลบรายจ่าย "'+(f('label').value||'')+'" ออกจากซีซันนี้?'))return;
