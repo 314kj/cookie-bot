@@ -41,6 +41,7 @@ from discord import app_commands, ui
 
 import faq_engine
 import ckx_link
+import member_roles
 import season
 import web_catalog
 import web_site
@@ -224,6 +225,7 @@ class Config:
     transcripts: int
     admin_roles: list = field(default_factory=list)
     member_role: int = 0
+    tier_roles: dict = field(default_factory=dict)  # {ขั้น 1-4: role id} — Pie สร้างยศเองแล้วใส่ ID (T-214)
     whitelist_log: int = 0
     mod_logs: int = 0
     donate_log: int = 0
@@ -361,6 +363,7 @@ def load_config(env: Mapping[str, str]) -> Config:
         transcripts=need("TRANSCRIPT_CHANNEL_ID", _int(env, "TRANSCRIPT_CHANNEL_ID")),
         admin_roles=_ids(env, "ROLE_ADMIN"),
         member_role=_int(env, "ROLE_MEMBER"),
+        tier_roles=member_roles.load(lambda key: _int(env, key)),
         whitelist_log=_int(env, "WHITELIST_LOG_CHANNEL_ID"),
         mod_logs=_int(env, "MOD_LOG_CHANNEL_ID"),
         donate_log=_int(env, "DONATE_LOG_CHANNEL_ID"),
@@ -2066,7 +2069,20 @@ rcon: Optional[Rcon] = None
 TZ = timezone(timedelta(hours=7))
 _user_locks: dict = {}
 _order_locks: dict = {}
+_tier_locks: dict = {}  # ตั้งยศสมาชิกทีละงานต่อคน (T-214)
 PAYMENT_POLL_SECONDS = 20
+# สาเหตุที่ตั้งยศสมาชิกไม่สำเร็จ -> ภาษาคน (ใช้ทั้งใน log และคำตอบของ /member sync)
+TIER_FAIL = {"missing-role": "ยังไม่ได้ใส่ ID ของยศขั้นนั้นใน Railway",
+             "role-gone": "ไม่เจอยศนั้นในดิส (ถูกลบ หรือใส่ ID ผิด)",
+             "above-bot": "ยศนั้นอยู่สูงกว่ายศบอท ต้องลากยศบอทขึ้นไปไว้ข้างบน",
+             "no-perm": "บอทไม่มีสิทธิ์ Manage Roles",
+             "forbidden": "บอทไม่มีสิทธิ์แจกยศนั้น",
+             "partial": "ใส่ยศใหม่ได้ แต่ถอดยศเก่าไม่ได้ (ยศเก่าอยู่สูงกว่ายศบอท)",
+             "http": "Discord ไม่ตอบ ลองอีกครั้ง",
+             "fetch-fail": "หาคนนั้นในดิสไม่เจอ",
+             "no-guild": "บอทยังต่อ Discord ไม่ได้",
+             "no-season": "ยังไม่ได้เปิดซีซัน",
+             "error": "มีข้อผิดพลาด ดูห้อง log"}
 
 
 class CookieBot(discord.Client):
@@ -3675,6 +3691,190 @@ async def _sync_payment_locked(order_id: int) -> str:
     return "pending"
 
 
+# ---------- ยศสมาชิกในดิสคอร์ด (T-214) ----------
+# ขั้นมาจาก season_members.tier ของซีซันที่เปิดอยู่เท่านั้น (เปิดซีซันใหม่ = เริ่มนับใหม่)
+# Pie สร้างยศเองในดิส แล้วใส่ ID ไว้ที่ ROLE_TIER_* — บอทไม่สร้าง ไม่แก้ชื่อ/สี/ลำดับ
+# ทุกตัวในส่วนนี้ห้ามโยน exception ออกไป เพราะถูกเรียกจาก flow การจ่ายเงิน
+
+
+def tier_now(uid: int) -> int:
+    """ขั้นของคนนี้ในซีซันที่เปิดอยู่ (ยังไม่เปิดซีซัน = 0 ตามกฎ "ขั้นนับเฉพาะซีซันนั้น")"""
+    s = db.season_open()
+    if s is None:
+        return 0
+    m = db.season_member(s["id"], uid)
+    return int(m["tier"]) if m is not None else 0
+
+
+def tier_lock(uid: int) -> asyncio.Lock:
+    """ตั้งยศของคนเดียวกันทีละงาน (เงินเข้า / คืนเงิน / ไล่ตั้งยศ ชนกันได้)
+
+    ใช้ lock คนละตัวกับ user_lock เพราะ flow การจ่ายเงินถือ user_lock อยู่แล้ว (ไม่งั้นค้างกันเอง)
+    """
+    return _tier_locks.setdefault(uid, asyncio.Lock())
+
+
+async def _tier_warn(guild, text: str, quiet: bool = False):
+    """ยศไม่เจอ / สิทธิ์ไม่พอ = ต้องมีคนเห็น ห้ามเงียบ · quiet = ตอนไล่ทั้งเซิฟ (สรุปรวมทีเดียวแทน)"""
+    log.warning("ยศสมาชิก: %s", text)
+    if quiet:
+        return
+    await log_to(guild, cfg.donate_log or cfg.mod_logs,
+                 discord.Embed(color=COLOR_BAD, description="⚠️ ยศสมาชิก: " + text,
+                               timestamp=datetime.now(timezone.utc)))
+
+
+async def sync_tier_role(guild, uid: int, why: str = "", quiet: bool = False) -> dict:
+    """ตั้งยศในดิสให้ตรงกับขั้นของคนนี้ "ในซีซันที่เปิดอยู่" · คืนผลเป็น dict ไม่โยน exception
+
+    ขั้นถูกอ่านสดจากฐานข้อมูลทุกครั้ง (ห้ามรับขั้นมาจากข้างนอก — ขั้นของซีซันอื่นหรือค่าที่
+    อ่านไว้ก่อนหน้าจะทำให้ยศผิด) · ไม่มีซีซันเปิด = ไม่แตะยศใคร · ยศที่ไม่ใช่ยศขั้น ไม่ถูกแตะ
+    """
+    out = {"ok": False, "why": "", "added": 0, "removed": [], "blocked": [], "tier": 0}
+    try:
+        if not member_roles.configured(cfg.tier_roles):
+            out["why"] = "off"  # ยังไม่ได้ใส่ ROLE_TIER_* = ระบบยังไม่เปิด ไม่ใช่ข้อผิดพลาด
+            return out
+        if guild is None:
+            out["why"] = "no-guild"  # บอทยังไม่ต่อ Discord — เงินถูกบันทึกไปแล้ว ใช้ /member sync ตามเก็บ
+            log.warning("ยศสมาชิก: ตั้งยศให้ %s ไม่ได้เพราะยังต่อ Discord ไม่ได้ (ใช้ /member sync ตามเก็บ)", uid)
+            return out
+        async with tier_lock(uid):
+            if db.season_open() is None:
+                out["why"] = "no-season"  # ปิดซีซันแล้วยังไม่เปิดใหม่ = ยศค้างไว้ก่อน ถอดตอนกดเปิดซีซันใหม่
+                return out
+            tier = tier_now(uid)
+            out["tier"] = tier
+            member = guild.get_member(uid)
+            if member is None:
+                try:
+                    member = await guild.fetch_member(uid)
+                except discord.NotFound:
+                    out["why"] = "left"  # ออกจากดิสไปแล้ว
+                    return out
+                except discord.HTTPException as e:
+                    await _tier_warn(guild, f"หา <@{uid}> ในดิสไม่เจอ ยศยังไม่ถูกตั้ง: {trunc(str(e), 120)}", quiet)
+                    out["why"] = "fetch-fail"
+                    return out
+            plan = member_roles.plan(tier, [r.id for r in member.roles], cfg.tier_roles)
+            if plan["missing"]:
+                await _tier_warn(guild, f"<@{uid}> ถึงขั้น {member_roles.tier_name(tier)} แล้ว แต่ยังไม่ได้ใส่ "
+                                        f"ID ของยศนี้ที่ `{member_roles.env_key(tier)}` ใน Railway", quiet)
+                out["why"] = "missing-role"
+                return out
+            if not plan["changed"]:
+                out.update(ok=True, why="same")
+                return out
+            if not guild.me.guild_permissions.manage_roles:
+                await _tier_warn(guild, "บอทไม่มีสิทธิ์ **Manage Roles** → ตั้งยศสมาชิกให้ใครไม่ได้เลย (รัน /check)",
+                                 quiet)
+                out["why"] = "no-perm"
+                return out
+            add_role = guild.get_role(plan["add"]) if plan["add"] else None
+            if plan["add"] and add_role is None:
+                await _tier_warn(guild, f"ไม่เจอยศของขั้น {member_roles.tier_name(tier)} (ID `{plan['add']}` ที่ "
+                                        f"`{member_roles.env_key(tier)}`) — ยศถูกลบไปหรือใส่ ID ผิด", quiet)
+                out["why"] = "role-gone"
+                return out
+            if add_role is not None and add_role >= guild.me.top_role:
+                await _tier_warn(guild, f"ยศ {add_role.mention} อยู่สูงกว่า/เท่ากับยศบอท → ลากยศ "
+                                        f"**{guild.me.top_role.name}** ขึ้นไปไว้เหนือยศสมาชิกทั้ง 4 อัน", quiet)
+                out["why"] = "above-bot"
+                return out
+            drop, blocked = [], []
+            for rid in plan["remove"]:
+                role = guild.get_role(rid)
+                if role is None:
+                    continue
+                (blocked if role >= guild.me.top_role else drop).append(role)
+            if blocked:
+                out["blocked"] = [r.id for r in blocked]
+                await _tier_warn(guild, "ถอดยศ " + ", ".join(r.mention for r in blocked) + f" ของ <@{uid}> ไม่ได้ "
+                                        "เพราะยศนั้นอยู่สูงกว่ายศบอท → คนนี้จะมี 2 ยศจนกว่าจะแก้ลำดับยศ", quiet)
+            reason = ("ขั้นสมาชิก " + member_roles.tier_name(tier) + (" · " + why if why else ""))[:400]
+            try:
+                if add_role is not None:
+                    await member.add_roles(add_role, reason=reason)
+                    out["added"] = add_role.id
+                for role in drop:  # ถอดทีละอัน (รูปแบบเดียวกับที่ใช้ถอด role whitelist อยู่แล้ว)
+                    await member.remove_roles(role, reason=reason)
+                    out["removed"].append(role.id)
+            except discord.Forbidden:
+                await _tier_warn(guild, f"ตั้งยศให้ <@{uid}> ไม่ได้ (สิทธิ์ไม่พอ หรือยศอยู่สูงกว่ายศบอท)", quiet)
+                out["why"] = "forbidden"
+                return out
+            except discord.HTTPException as e:
+                await _tier_warn(guild, f"ตั้งยศให้ <@{uid}> ไม่สำเร็จ: {trunc(str(e), 120)}", quiet)
+                out["why"] = "http"
+                return out
+            # ใส่ยศใหม่ได้ แต่ถอดอันเก่าไม่ได้ = ยังไม่เรียบร้อย ห้ามตอบว่าสำเร็จเฉยๆ
+            out.update(ok=not out["blocked"], why="partial" if out["blocked"] else "done")
+            return out
+    except Exception:  # noqa: BLE001 — ถูกเรียกจาก flow การจ่ายเงิน ห้ามพังขึ้นไป
+        log.exception("ตั้งยศสมาชิกให้ %s ไม่สำเร็จ", uid)
+        out["why"] = "error"
+        try:
+            await _tier_warn(guild, f"ตั้งยศให้ <@{uid}> ไม่สำเร็จ (ข้อผิดพลาดในระบบ) — ลอง /member sync อีกครั้ง",
+                             quiet)
+        except Exception:  # noqa: BLE001
+            pass
+        return out
+
+
+async def resync_tier_roles(guild, why: str = "") -> dict:
+    """ไล่ตั้งยศให้ทุกคนที่เกี่ยวข้องรอบเดียว (ขั้นถูกอ่านสดทีละคน ไม่ใช้ค่าที่อ่านไว้ตอนเริ่ม)
+
+    2 กลุ่มที่ต้องไล่: คนที่มีขั้นในซีซันที่เปิดอยู่ (ต้องได้ยศ) + คนที่ถือยศขั้นอยู่แล้ว
+    (ต้องถูกถอดถ้าขั้นหายไป เช่น เปิดซีซันใหม่) · ใช้ได้กับคนที่โดเนทก่อนระบบนี้จะมีด้วย
+    """
+    out = {"on": member_roles.configured(cfg.tier_roles), "season": True, "people": 0, "changed": 0,
+           "failed": 0, "why": {}}
+    if not out["on"] or guild is None:
+        return out
+    try:
+        s = db.season_open()
+        if s is None:  # ไม่มีซีซันเปิด = ยังไม่รู้ว่าใครควรได้ยศอะไร ห้ามไล่ถอดยศทิ้ง
+            out["season"] = False
+            return out
+        targets = set(int(m["discord_id"]) for m in db.season_members(s["id"], limit=5000))
+        for rid in member_roles.managed(cfg.tier_roles):
+            role = guild.get_role(rid)
+            for m in getattr(role, "members", []) if role is not None else []:
+                if not m.bot:
+                    targets.add(m.id)
+        for uid in targets:
+            res = await sync_tier_role(guild, uid, why=why or "ไล่ตั้งยศย้อนหลัง", quiet=True)
+            out["people"] += 1
+            if res["added"] or res["removed"]:
+                out["changed"] += 1
+            if not res["ok"] and res["why"] not in ("left", "off", "same"):
+                out["failed"] += 1
+                out["why"][res["why"]] = out["why"].get(res["why"], 0) + 1
+            await asyncio.sleep(0.4)  # กัน rate limit ของ Discord
+    except Exception:  # noqa: BLE001
+        log.exception("ไล่ตั้งยศสมาชิกไม่สำเร็จ")
+        out["failed"] += 1
+        out["why"]["error"] = out["why"].get("error", 0) + 1
+    return out
+
+
+def tier_fail_text(why: dict) -> str:
+    """สรุปสาเหตุที่ตั้งยศไม่สำเร็จเป็นภาษาคน (ไล่ทั้งเซิฟแล้วไม่ถล่มห้อง log)"""
+    return " · ".join(f"{TIER_FAIL.get(k, k)} {n} คน" for k, n in sorted((why or {}).items()))
+
+
+async def resync_and_log(guild, why: str, label: str):
+    """ไล่ตั้งยศแบบงานเบื้องหลัง + สรุปลงห้อง log (คนเยอะ = ใช้เวลา ห้ามให้ปุ่มบนเว็บค้างรอ)"""
+    res = await resync_tier_roles(guild, why=why)
+    if not res["on"] or not res["season"]:
+        return res
+    if res["changed"] or res["failed"]:
+        await mod_log(guild, f"🎖️ {label} · ตั้งยศใหม่ {res['changed']} คน (ไล่ดู {res['people']} คน)"
+                             + (f" · ไม่สำเร็จ {res['failed']} คน: {tier_fail_text(res['why'])} → รัน /check"
+                                if res["failed"] else ""))
+    return res
+
+
 async def season_on_paid(guild, order, amount):
     """จ่ายเงินสำเร็จ -> บันทึกเข้าซีซันที่กำลังวิ่ง (ออเดอร์เดิมบันทึกซ้ำไม่ได้)
 
@@ -3699,6 +3899,9 @@ async def season_on_paid(guild, order, amount):
                 f"(จ่าย {fmt_baht(res['added'])}) · ซีซัน **{s['name']}** รวมของคนนี้ {fmt_baht(res['paid'])}")
         if res["tier_up"]:
             text += f"\n🎉 ขึ้นขั้น **{view['emoji']} {view['name']}** แล้ว"
+        # ยศในดิสตามขั้น (T-214) — ตัวนี้ไม่โยน exception เองอยู่แล้ว และอยู่ก่อนการส่ง log
+        # เพื่อให้ยศถูกตั้งแม้ส่งข้อความลงห้อง log ไม่ได้ · เงินถูกบันทึกไปก่อนหน้านี้แล้ว
+        await sync_tier_role(guild, order["owner_id"], why=f"Donate #{order['id']:04d}")
         await log_to(guild, cfg.donate_log or cfg.mod_logs,
                      discord.Embed(color=COLOR_OK, description=text, timestamp=datetime.now(timezone.utc)))
     except Exception:  # noqa: BLE001
@@ -6222,6 +6425,9 @@ class WebShop:
                                    season.clean_note(data.get("note")))
             await mod_log(guild, f"🗓️ {member.mention} เปิดซีซันโดเนทใหม่ · {months} เดือน"
                                  + (f" · ทบมาจากซีซันก่อน {fmt_baht(carry)}" if carry else ""))
+            # ขั้นเริ่มนับใหม่ -> ถอดยศสมาชิกของซีซันก่อนทันที (Pie 4 ธ.ค.) · ทำเบื้องหลัง ปุ่มไม่ค้างรอ
+            spawn(resync_and_log(guild, f"เปิดซีซันใหม่ #{sid}", "เปิดซีซันใหม่: ขั้นเริ่มนับใหม่"),
+                  "ถอดยศสมาชิกตอนเปิดซีซันใหม่")
             return 200, {"ok": True, "id": sid, "carry_in": carry}
 
         # ยอดโดเนทก่อนมีระบบซีซัน (T-228) — ของที่จบแล้ว ไม่ผูกกับซีซันที่เปิดอยู่
@@ -6343,6 +6549,9 @@ class WebShop:
                                  + (" · ขั้นลดลง" if res["tier_down"] else ""))
             if guild is not None:
                 await refresh_wallet(guild, res["discord_id"])
+            # คืนเงินแล้วขั้นลดได้ (ข้อยกเว้นเดียวของกฎไม่ลดขั้น) -> ยศต้องลดตาม
+            # ไม่ส่งขั้นเข้าไป: ออเดอร์อาจเป็นของซีซันที่ปิดแล้ว ยศต้องตามซีซันที่เปิดอยู่เท่านั้น
+            await sync_tier_role(guild, res["discord_id"], why=f"บันทึกคืนเงิน Donate #{order_id:04d}")
             return 200, {"ok": True, "cookies": cookies, "tier": res["tier"], "tier_down": res["tier_down"]}
 
         return fail(400, "คำสั่งไม่ถูกต้อง")
@@ -6978,7 +7187,32 @@ async def run_checks(guild: discord.Guild, panel_channel=None) -> list:
                               f"**{me.top_role.name}** ขึ้นไปไว้เหนือ {role.name}"))
         else:
             out.append(("✅", f"บอทแจก role {label} ได้"))
-    player_roles = {guild.id: "@everyone", cfg.survivor_role: "Survivor", cfg.member_role: "Member"}
+    if cfg.donate_enabled:  # ยศสมาชิกตามขั้นโดเนท (T-214) — Pie สร้างยศเอง บอทแค่แจก
+        if not member_roles.configured(cfg.tier_roles):
+            out.append(("⚠️", "ยังไม่ได้ตั้งยศสมาชิกตามขั้น (" + ", ".join(f"`{k}`" for k in member_roles.env_keys())
+                              + ") → คนที่โดเนทจะยังไม่ได้ยศ"))
+        else:
+            dup = member_roles.duplicates(cfg.tier_roles)
+            if dup:
+                out.append(("❌", "ยศสมาชิกถูกใส่ ID ซ้ำกันหลายขั้น: " + ", ".join(f"<@&{r}>" for r in dup)))
+            for t in season.TIERS:
+                rid, key = cfg.tier_roles.get(t["tier"], 0), member_roles.env_key(t["tier"])
+                role = guild.get_role(rid) if rid else None
+                if not rid:
+                    out.append(("⚠️", f"ขั้น {t['emoji']} {t['name']}: ยังไม่ได้ใส่ ID ที่ `{key}` "
+                                      "→ คนถึงขั้นนี้จะไม่ได้ยศ และยศขั้นเก่าของเขาจะไม่ถูกถอด"))
+                elif role is None:
+                    out.append(("❌", f"ขั้น {t['emoji']} {t['name']}: ไม่เจอยศ ID `{rid}` (`{key}`) "
+                                      "— ยศถูกลบหรือใส่ ID ผิด"))
+                elif role >= me.top_role:
+                    out.append(("❌", f"ยศ {role.mention} อยู่สูงกว่า/เท่ากับยศบอท → ลากยศ "
+                                      f"**{me.top_role.name}** ขึ้นไปไว้เหนือยศสมาชิก"))
+                else:
+                    out.append(("✅", f"บอทแจกยศขั้น {t['emoji']} {t['name']} ({role.mention}) ได้"))
+            if not (cfg.donate_log or cfg.mod_logs):
+                out.append(("❌", "ยังไม่ได้ตั้งห้อง log (`DONATE_LOG_CHANNEL_ID` หรือ `MOD_LOG_CHANNEL_ID`) "
+                                  "→ ถ้าตั้งยศไม่สำเร็จจะไม่มีใครเห็นคำเตือน"))
+    player_roles ={guild.id: "@everyone", cfg.survivor_role: "Survivor", cfg.member_role: "Member"}
     for rid in dict.fromkeys(cfg.staff_roles + cfg.admin_roles):
         role = guild.get_role(rid)
         if role is None:
@@ -7864,8 +8098,77 @@ async def cmd_board(interaction: discord.Interaction):
     await interaction.followup.send(f"อัปเดต <#{cfg.board_channel}> แล้ว", ephemeral=True)
 
 
+# ---------- /member (ยศสมาชิกตามขั้นโดเนท · T-214) ----------
+
+member_group = app_commands.Group(name="member", description="ยศสมาชิกตามขั้นโดเนท (แอดมิน)", guild_only=True,
+                              default_permissions=ADMIN_PERMS)
+
+def _tier_roles_off_msg() -> str:
+    return ("ยังไม่ได้ตั้งยศสมาชิก — Pie สร้างยศ 4 อันในดิสเอง แล้วใส่ ID ที่ "
+            + " · ".join(f"`{k}`" for k in member_roles.env_keys()) + " ใน Railway")
+
+
+@member_group.command(name="sync", description="ไล่ตั้งยศให้ตรงกับขั้นของซีซันที่เปิดอยู่ (ใช้กับคนที่โดเนทไปแล้วได้)")
+@app_commands.describe(member="เว้นว่าง = ไล่ทุกคนที่เกี่ยวข้อง")
+async def cmd_member_sync(interaction: discord.Interaction, member: Optional[discord.Member] = None):
+    if not await require(interaction, is_admin):
+        return
+    if not member_roles.configured(cfg.tier_roles):
+        return await reply(interaction, _tier_roles_off_msg())
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    why = f"/member sync โดย {interaction.user}"
+    if member is not None:
+        res = await sync_tier_role(interaction.guild, member.id, why=why)
+        name = member_roles.tier_name(res["tier"])
+        if res["why"] == "done":
+            text = f"ตั้งยศ {member.mention} เป็น **{name}** แล้ว"
+        elif res["why"] == "same":
+            text = f"{member.mention} มียศตรงกับขั้น **{name}** อยู่แล้ว"
+        elif res["why"] == "left":
+            text = f"{member.mention} ไม่อยู่ในดิสนี้แล้ว"
+        elif res["why"] == "no-season":
+            text = "ยังไม่ได้เปิดซีซัน — ยศของซีซันก่อนถูกค้างไว้ และจะถูกถอดตอนกด \"เปิดซีซันใหม่\" ที่หน้า /season"
+        else:
+            text = f"ตั้งยศ {member.mention} ไม่สำเร็จ: {TIER_FAIL.get(res['why'], res['why'])} — รัน /check"
+        return await interaction.followup.send(text, ephemeral=True)
+    res = await resync_tier_roles(interaction.guild, why=why)
+    if not res["season"]:
+        return await interaction.followup.send(
+            "ยังไม่ได้เปิดซีซัน — ยังไม่ไล่ตั้งยศ (ยศของซีซันก่อนถูกค้างไว้ และจะถูกถอดตอนกด "
+            "\"เปิดซีซันใหม่\" ที่หน้า /season)", ephemeral=True)
+    await interaction.followup.send(
+        f"ไล่ตั้งยศ {res['people']} คน · เปลี่ยนยศ {res['changed']} คน"
+        + (f" · ไม่สำเร็จ {res['failed']} คน: {tier_fail_text(res['why'])} → รัน /check" if res["failed"] else ""),
+        ephemeral=True)
+    if res["changed"] or res["failed"]:
+        await mod_log(interaction.guild, f"🎖️ {interaction.user.mention} ไล่ตั้งยศสมาชิก · เปลี่ยน "
+                                         f"{res['changed']} คน จาก {res['people']} คน")
+
+
+@member_group.command(name="show", description="ดูว่าคนนี้อยู่ขั้นไหนในซีซันที่เปิดอยู่ และควรได้ยศอะไร")
+async def cmd_member_show(interaction: discord.Interaction, member: discord.Member):
+    if not await require(interaction, is_admin):
+        return
+    s = db.season_open()
+    if s is None:
+        return await reply(interaction, "ยังไม่ได้เปิดซีซัน — ขั้นสมาชิกนับเฉพาะซีซันที่เปิดอยู่")
+    tiers = season.load_tiers(s["tiers"])
+    m = db.season_member(s["id"], member.id)
+    view = season.member_view(m["paid"] if m else 0, m["net"] if m else 0, m["tier"] if m else 0, tiers)
+    want = member_roles.role_of(view["tier"], cfg.tier_roles)
+    has = [r.mention for r in member.roles if member_roles.tier_of_role(r.id, cfg.tier_roles)]
+    lines = [f"ซีซัน **{s['name']}** · จ่ายในซีซันนี้ **{fmt_baht(view['paid'])}**",
+             f"ขั้น: **{member_roles.tier_name(view['tier'])}**",
+             "ยศที่ควรได้: " + (f"<@&{want}>" if want else "— (ยังไม่ถึงขั้น 1)"),
+             "ยศที่มีอยู่: " + (", ".join(has) if has else "—")]
+    if not member_roles.configured(cfg.tier_roles):
+        lines.append(_tier_roles_off_msg())
+    await reply(interaction, embed=discord.Embed(title=f"สมาชิก: {member.display_name}",
+                                                 description="\n".join(lines), color=COLOR_COOKIE))
+
+
 for _group in (ticket_group, wl_group, steam_group, item_group, order_group, setting_group, spin_group, shop_group,
-               cookies_group, redeem_group):
+               cookies_group, redeem_group, member_group):
     bot.tree.add_command(_group)
 
 
