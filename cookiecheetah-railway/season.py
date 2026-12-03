@@ -303,3 +303,132 @@ def refunded_tier(paid_after, tiers=DEFAULT_TIERS) -> int:
     จ่าย-แล้ว-ขอคืน จะกลายเป็นวิธีได้ขั้นฟรี (เหตุผลเต็มใน kb/ref/T-213-season.md)
     """
     return tier_of(paid_after, tiers)
+
+
+# ------------------------------------------------- ยอดโดเนทก่อนมีระบบซีซัน (ผู้ก่อตั้ง SS1 · T-228)
+
+# Pie 3 ธ.ค. 2026: "ยอดโดเนทคุกกี้จะถูกแปลงขึ้นเป็นสมาชิกในเว็บต่อ นับรวมถึงการโดเนทรถและของอื่นๆด้วย"
+#
+# ยอดนี้ให้ "ขั้นตั้งต้นของซีซันหน้า + ป้ายผู้ก่อตั้ง" แต่ไม่เข้าหลอดเป้าของซีซันใหม่
+# เพราะหลอดนับแต่เงินที่เข้าในซีซันนั้นจริงๆ (ไม่งั้นหลอดจะโม้ว่าได้เงินมาแล้วทั้งที่ยังไม่ได้)
+# จึงเก็บแยกตาราง ไม่แตะ season_members / season_pays เลย
+#
+# 2 ที่มาที่รวมกันเป็นยอดของคนหนึ่ง:
+#   web    = ออเดอร์ที่จ่ายผ่านเว็บแล้วแต่ยังไม่ถูกนับเข้าซีซันไหน (= เงินยุคก่อนมีระบบซีซัน)
+#   manual = ยอดที่แอดมินกรอกเอง — รถ / ของ / โอนตรง ไม่มีออเดอร์ให้นับ (ตาราง legacy_donations)
+
+LEGACY_SOURCES = (
+    {"key": "car", "name": "โดเนทรถ"},
+    {"key": "item", "name": "โดเนทของ"},
+    {"key": "transfer", "name": "โอนตรง / สลิป"},
+    {"key": "other", "name": "อื่นๆ"},
+)
+LEGACY_BADGE = "ผู้ก่อตั้ง SS1"
+LEGACY_KEYS = frozenset(x["key"] for x in LEGACY_SOURCES)
+
+
+def clean_source(value) -> str:
+    """ที่มาของยอดที่กรอกเอง — ไม่ส่งมา = other"""
+    key = str(value if value is not None else "").strip() or "other"
+    if key not in LEGACY_KEYS:
+        raise SeasonError("ที่มาของยอดไม่ถูกต้อง")
+    return key
+
+
+def source_name(key) -> str:
+    for x in LEGACY_SOURCES:
+        if x["key"] == key:
+            return x["name"]
+    return "อื่นๆ"
+
+
+def clean_adjust(value) -> int:
+    """ยอดที่กรอกเอง — ติดลบได้ เพื่อหักยอดออกตอนคืนเงินหรือกรอกผิด
+
+    จำเป็นเพราะยอดฝั่งเว็บมาจากออเดอร์จริง แอดมินแก้ไม่ได้
+    ออเดอร์ยุคก่อนซีซันที่คืนเงินไปแล้ว บอทมองไม่เห็น (ไม่มี webhook ของ Stripe)
+    """
+    text = str(value if value is not None else "").strip()
+    neg = text.startswith("-")
+    satang = clean_amount(text[1:] if neg else text, "ยอดโดเนท")
+    return -satang if neg else satang
+
+
+def clean_discord_id(value) -> int:
+    """ไอดี Discord จากช่องกรอก — รับได้ทั้งเลขล้วนและรูปแบบ <@123> ที่วางมาจากดิส"""
+    text = str(value if value is not None else "").strip()
+    for ch in ("<@!", "<@", ">"):
+        text = text.replace(ch, "")
+    text = text.strip()
+    if not (text.isascii() and text.isdigit()) or not (17 <= len(text) <= 20):
+        raise SeasonError("ไอดี Discord ไม่ถูกต้อง (ใส่เลขไอดี 17-20 หลัก)")
+    return int(text)
+
+
+def _num(row, key) -> int:
+    """ค่าตัวเลขจาก sqlite3.Row หรือ dict — ไม่มีคอลัมน์ = 0"""
+    if not _has(row, key):
+        return 0
+    try:
+        return max(0, int(row[key] or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _signed(row, key) -> int:
+    """เหมือน _num แต่ติดลบได้ (ยอดที่แอดมินหักออก)"""
+    if not _has(row, key):
+        return 0
+    try:
+        return int(row[key] or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def founder_view(web, manual, tiers=DEFAULT_TIERS) -> dict:
+    """ยอดโดเนทก่อนมีระบบซีซันของคนหนึ่ง -> ขั้นตั้งต้น + ป้ายผู้ก่อตั้ง
+
+    ไม่มีกฎ "ไม่ลดขั้น" ที่นี่ เพราะยอดนี้เป็นของที่จบแล้ว คิดใหม่จากยอดจริงได้ตลอด
+    """
+    web, manual = max(0, int(web or 0)), int(manual or 0)   # กรอกเองติดลบได้ (หักยอดที่คืนเงิน)
+    total = max(0, web + manual)
+    tier = tier_of(total, tiers)
+    return {"web": web, "manual": manual, "total": total, "tier": tier,
+            "badge": LEGACY_BADGE if total > 0 else "", **tier_info(tier),
+            "next": next_tier(total, tiers)}
+
+
+def founder_board(rows, tiers=DEFAULT_TIERS) -> list:
+    """[{discord_id, web, manual}] -> รายคนพร้อมขั้น เรียงยอดมากไปน้อย
+
+    คนที่ยอดรวมเป็น 0 ถูกตัดออก (ไม่มีอะไรให้แปลงเป็นขั้น)
+    """
+    out = []
+    for r in rows or ():
+        if not _has(r, "discord_id"):
+            continue
+        try:
+            uid = int(r["discord_id"])
+        except (TypeError, ValueError):
+            continue
+        view = founder_view(_num(r, "web"), _signed(r, "manual"), tiers)
+        if view["total"] <= 0:
+            continue
+        out.append({"discord_id": uid, **view})
+    out.sort(key=lambda x: (-x["total"], x["discord_id"]))
+    return out
+
+
+def founder_summary(board) -> dict:
+    """สรุปทั้งกระดาน — จำนวนคน ยอดรวม แยก web/กรอกเอง และจำนวนคนต่อขั้น"""
+    board = list(board or ())
+    counts = {0: 0}
+    for t in TIERS:
+        counts[t["tier"]] = 0
+    for row in board:
+        counts[row["tier"]] = counts.get(row["tier"], 0) + 1
+    return {"people": len(board),
+            "total": sum(r["total"] for r in board),
+            "web": sum(r["web"] for r in board),
+            "manual": sum(r["manual"] for r in board),
+            "tier_counts": counts}

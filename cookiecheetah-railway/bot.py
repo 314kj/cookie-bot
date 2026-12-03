@@ -673,6 +673,18 @@ class Database:
             );
             CREATE INDEX IF NOT EXISTS idx_pays_user ON season_pays(season_id, discord_id);
             CREATE UNIQUE INDEX IF NOT EXISTS idx_pays_order ON season_pays(order_id);
+            -- ยอดโดเนทที่ไม่ได้ผ่านเว็บ (รถ / ของ / โอนตรง) — แอดมินกรอกเอง ไม่มีออเดอร์ให้นับ
+            -- ใช้คิด "ขั้นตั้งต้น + ป้ายผู้ก่อตั้ง SS1" เท่านั้น ไม่เข้าหลอดเป้าของซีซันใหม่ (T-228)
+            CREATE TABLE IF NOT EXISTS legacy_donations(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                discord_id INTEGER NOT NULL,
+                satang INTEGER NOT NULL,
+                source TEXT NOT NULL DEFAULT 'other',
+                note TEXT NOT NULL DEFAULT '',
+                at TEXT NOT NULL,
+                by_id INTEGER
+            );
+            CREATE INDEX IF NOT EXISTS idx_legacy_user ON legacy_donations(discord_id, id);
             """
         )
         # ฐานข้อมูลจากเวอร์ชันก่อน: เติมคอลัมน์ที่ยังไม่มี (ข้อมูลเดิมไม่หาย)
@@ -1158,6 +1170,76 @@ class Database:
         return {"season_id": pay["season_id"], "discord_id": pay["discord_id"], "paid": pay["paid"],
                 "net": pay["net"], "left": row["paid"] if row else 0, "tier": tier, "tier_before": before,
                 "tier_down": tier < before}
+
+    # --- ยอดโดเนทก่อนมีระบบซีซัน (ผู้ก่อตั้ง SS1 · T-228) ---
+    def legacy_web_totals(self):
+        """ยอดต่อคนจากออเดอร์ที่จ่ายแล้วแต่ "ยังไม่ถูกนับเข้าซีซันไหน"
+
+        2 ด่านที่ต้องผ่านทั้งคู่:
+          1. ไม่มีแถวใน season_pays (unique index ที่ order_id) -> เงินก้อนเดียวอยู่ได้ที่เดียว
+          2. จ่ายก่อนซีซันแรกเริ่ม -> เงินช่วงรอยต่อระหว่างซีซันไม่กลายเป็น "ผู้ก่อตั้ง SS1"
+
+        status ต้องรับทั้ง paid และ delivered — ออเดอร์ที่ส่งของครบแล้วกลายเป็น delivered
+        ถ้าดูแค่ paid ยอดของคนเก่าส่วนใหญ่จะหาย (reviewer จับ 3 ธ.ค.)
+        """
+        return self.conn.execute(
+            """
+            SELECT o.owner_id AS discord_id, SUM(o.total) AS web, COUNT(*) AS orders,
+                   MIN(o.paid_at) AS first_at, MAX(o.paid_at) AS last_at
+              FROM orders o
+             WHERE o.status IN ('paid', 'delivered') AND o.total > 0
+               AND NOT EXISTS (SELECT 1 FROM season_pays p WHERE p.order_id = o.id)
+               AND ((SELECT MIN(started_at) FROM seasons) IS NULL
+                    OR o.paid_at IS NULL
+                    OR o.paid_at < (SELECT MIN(started_at) FROM seasons))
+             GROUP BY o.owner_id
+            """
+        ).fetchall()
+
+    def legacy_manual_totals(self):
+        """ยอดต่อคนจากที่แอดมินกรอกเอง"""
+        return self.conn.execute(
+            "SELECT discord_id, SUM(satang) AS manual, COUNT(*) AS rows FROM legacy_donations"
+            " GROUP BY discord_id"
+        ).fetchall()
+
+    def legacy_rows(self, discord_id=None, limit=500):
+        if discord_id is None:
+            return self.conn.execute(
+                "SELECT * FROM legacy_donations ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return self.conn.execute(
+            "SELECT * FROM legacy_donations WHERE discord_id=? ORDER BY id DESC LIMIT ?",
+            (discord_id, limit)).fetchall()
+
+    def legacy_get(self, row_id):
+        return self.conn.execute("SELECT * FROM legacy_donations WHERE id=?", (row_id,)).fetchone()
+
+    def legacy_web_of(self, discord_id) -> int:
+        """ยอดที่คนนี้จ่ายผ่านเว็บแล้วแต่ยังไม่ถูกนับเข้าซีซันไหน"""
+        return int(self.conn.execute(
+            "SELECT COALESCE(SUM(total), 0) AS s FROM orders WHERE owner_id=?"
+            " AND status IN ('paid', 'delivered') AND total > 0"
+            " AND NOT EXISTS (SELECT 1 FROM season_pays p WHERE p.order_id = orders.id)"
+            " AND ((SELECT MIN(started_at) FROM seasons) IS NULL OR paid_at IS NULL"
+            "      OR paid_at < (SELECT MIN(started_at) FROM seasons))",
+            (discord_id,)).fetchone()["s"] or 0)
+
+    def legacy_manual_of(self, discord_id) -> int:
+        """ยอดที่แอดมินกรอกเองให้คนนี้"""
+        return int(self.conn.execute(
+            "SELECT COALESCE(SUM(satang), 0) AS s FROM legacy_donations WHERE discord_id=?",
+            (discord_id,)).fetchone()["s"] or 0)
+
+    def legacy_add(self, discord_id, satang, source="other", note="", by=None) -> int:
+        with self.conn:
+            return self.conn.execute(
+                "INSERT INTO legacy_donations(discord_id, satang, source, note, at, by_id)"
+                " VALUES(?,?,?,?,?,?)",
+                (int(discord_id), int(satang), str(source), str(note), self._now(), by)).lastrowid
+
+    def legacy_delete(self, row_id) -> bool:
+        with self.conn:
+            return self.conn.execute("DELETE FROM legacy_donations WHERE id=?", (row_id,)).rowcount > 0
 
     # --- วงล้อรายวัน ---
     def spin_pool(self, active_only=True):
@@ -6038,13 +6120,66 @@ class WebShop:
     @staticmethod
     def season_me(uid: int) -> dict:
         """ยอดสะสม + ขั้นของคนนี้ "ในซีซันนี้" — คนละค่ากับแต้มคุกกี้คงเหลือ"""
+        founder = WebShop.founder_me(uid)
         s = db.season_open()
         if s is None:
-            return {"on": False}
+            return {"on": False, "founder": founder}
         tiers = season.load_tiers(s["tiers"])
         m = db.season_member(s["id"], uid)
         view = season.member_view(m["paid"] if m else 0, m["net"] if m else 0, m["tier"] if m else 0, tiers)
-        return {"on": True, "season": s["name"], **view}
+        return {"on": True, "season": s["name"], "founder": founder, **view}
+
+    @staticmethod
+    def _name_of(guild, discord_id) -> str:
+        """ชื่อที่แอดมินอ่านออก — หาไม่เจอ (ออกจากดิสไปแล้ว) คืนเลขไอดี"""
+        if guild is not None:
+            member = guild.get_member(int(discord_id))
+            if member is not None:
+                return member.display_name
+        wallet = db.wallet_get(int(discord_id))
+        if wallet is not None and (wallet["ingame"] or "").strip():
+            return (wallet["ingame"] or "").strip()
+        return str(discord_id)
+
+    @staticmethod
+    def founder_tiers() -> tuple:
+        """จุดตัดที่ใช้คิดขั้นผู้ก่อตั้ง — ของซีซันที่เปิดอยู่ ไม่มีก็ของซีซันที่ปิดล่าสุด"""
+        s = db.season_open() or db.season_last_closed()
+        return season.load_tiers(s["tiers"]) if s is not None else season.DEFAULT_TIERS
+
+    @staticmethod
+    def founder_state() -> dict:
+        """ยอดโดเนทก่อนมีระบบซีซัน รายคน + สรุป (หน้าแอดมินเท่านั้น — ยอดรายคนไม่ออก API สาธารณะ)"""
+        tiers = WebShop.founder_tiers()
+        merged = {}
+        for r in db.legacy_web_totals():
+            merged[int(r["discord_id"])] = {"discord_id": int(r["discord_id"]),
+                                            "web": int(r["web"] or 0), "manual": 0,
+                                            "orders": int(r["orders"] or 0)}
+        for r in db.legacy_manual_totals():
+            uid = int(r["discord_id"])
+            row = merged.setdefault(uid, {"discord_id": uid, "web": 0, "manual": 0, "orders": 0})
+            row["manual"] = int(r["manual"] or 0)
+        board = season.founder_board(list(merged.values()), tiers)
+        orders_of = {r["discord_id"]: r.get("orders", 0) for r in merged.values()}
+        guild = bot.get_guild(cfg.guild_id)
+        for row in board:
+            row["orders"] = orders_of.get(row["discord_id"], 0)
+            row["who"] = WebShop._name_of(guild, row["discord_id"])
+        return {"board": board, "summary": season.founder_summary(board),
+                "rows": [{"id": r["id"], "discord_id": r["discord_id"], "satang": r["satang"],
+                          "who": WebShop._name_of(guild, r["discord_id"]),
+                          "source": r["source"], "source_name": season.source_name(r["source"]),
+                          "note": r["note"], "at": r["at"]} for r in db.legacy_rows()],
+                "sources": [dict(x) for x in season.LEGACY_SOURCES],
+                "badge": season.LEGACY_BADGE, "tiers": list(tiers),
+                "tier_names": list(season.TIERS)}
+
+    @staticmethod
+    def founder_me(uid: int) -> dict:
+        """ยอดก่อนมีระบบซีซันของคนนี้คนเดียว (ข้อมูลของตัวเอง ส่งให้เจ้าตัวได้)"""
+        return season.founder_view(db.legacy_web_of(uid), db.legacy_manual_of(uid),
+                                   WebShop.founder_tiers())
 
     async def admin_season(self, uid: int, data: dict) -> tuple:
         """หน้า /season ของแอดมิน: ตั้งค่าซีซัน · รายจ่าย · เปิด/ปิดซีซัน · บันทึกคืนเงิน"""
@@ -6088,6 +6223,34 @@ class WebShop:
             await mod_log(guild, f"🗓️ {member.mention} เปิดซีซันโดเนทใหม่ · {months} เดือน"
                                  + (f" · ทบมาจากซีซันก่อน {fmt_baht(carry)}" if carry else ""))
             return 200, {"ok": True, "id": sid, "carry_in": carry}
+
+        # ยอดโดเนทก่อนมีระบบซีซัน (T-228) — ของที่จบแล้ว ไม่ผูกกับซีซันที่เปิดอยู่
+        if action == "legacy-add":
+            uid = season.clean_discord_id(data.get("who"))
+            satang = season.clean_adjust(data.get("amount"))   # ติดลบได้ = หักยอดออก (คืนเงิน/กรอกผิด)
+            if satang == 0:
+                return fail(400, "ยอดโดเนทต้องไม่เป็น 0 (ใส่ลบนำหน้าเพื่อหักยอดออก)")
+            source = season.clean_source(data.get("source"))
+            note = season.clean_note(data.get("note"))
+            row_id = db.legacy_add(uid, satang, source, note, by=member.id)
+            await mod_log(guild, f"🏅 {member.mention} บันทึกยอดโดเนทเก่าของ <@{uid}> · "
+                                 f"{fmt_baht(satang)} · {season.source_name(source)}"
+                                 + (f" · {note}" if note else ""))
+            return 200, {"ok": True, "id": row_id, "me": WebShop.founder_me(uid)}
+
+        if action == "legacy-delete":
+            try:
+                row_id = int(str(data.get("id") or "").strip())
+            except (TypeError, ValueError):
+                return fail(400, "ไม่พบรายการนี้")
+            row = db.legacy_get(row_id)
+            if row is None:
+                return fail(404, "ไม่พบรายการนี้")
+            if not db.legacy_delete(row_id):
+                return fail(409, "ลบไม่สำเร็จ ลองรีเฟรชหน้า")
+            await mod_log(guild, f"🗑️ {member.mention} ลบยอดโดเนทเก่าของ <@{row['discord_id']}> · "
+                                 f"{fmt_baht(row['satang'])} · {season.source_name(row['source'])}")
+            return 200, {"ok": True}
 
         if s is None:
             return fail(409, "ยังไม่ได้เปิดซีซัน — กด \"เปิดซีซันใหม่\" ก่อน")

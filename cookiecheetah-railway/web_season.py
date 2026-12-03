@@ -77,6 +77,7 @@ font-size:13px;font-family:inherit}
 .snote{margin:12px 0 0;padding:10px 12px;background:var(--card2);border-left:4px solid var(--teal);font-size:13.5px;
 color:var(--muted)}
 .snote b{color:var(--ink)}
+.sid{color:var(--muted);font-size:11.5px;letter-spacing:.2px}
 .sok{color:#45E856;font-size:14px;margin:10px 0 0;min-height:20px}
 .serr{color:var(--bad);font-size:14px;margin:10px 0 0;min-height:20px}
 @media (max-width:640px){.stab .w1,.stab .w2,.stab .w3,.stab .w4{width:auto}.stab,.stab th,.stab td{font-size:13px}}
@@ -171,6 +172,25 @@ if(closeBtn)closeBtn.addEventListener('click',async()=>{
  const msg=$('#sOpenMsg');say(msg,'กำลังปิด…');
  const{ok,d}=await post({action:'close',season_id:(D.season||{}).id});
  if(ok)location.reload();else say(msg,d.error||'ปิดไม่สำเร็จ',1);});
+
+// ---- ยอดโดเนทก่อนมีระบบซีซัน (รถ / ของ / โอนตรง) — ไม่ผูกกับซีซันที่เปิดอยู่
+const legForm=$('#sLeg');
+if(legForm)legForm.addEventListener('submit',async(ev)=>{ev.preventDefault();
+ const f=legForm.elements,msg=$('#sLegMsg');
+ const who=String(f.who.value||'').replace(/[<@!>]/g,'').trim();
+ if(!/^[0-9]{17,20}$/.test(who)){say(msg,'ใส่เลขไอดี Discord 17-20 หลัก',1);return;}
+ if(!/^-?[0-9]+(\.[0-9]{1,2})?$/.test(String(f.amount.value||'').replace(/,/g,'').trim())
+  ||parseFloat(String(f.amount.value||'').replace(/,/g,''))===0){say(msg,'ใส่ยอดเป็นบาท ติดลบได้ แต่ไม่เป็น 0',1);return;}
+ say(msg,'กำลังบันทึก…');
+ const{ok,d}=await post({action:'legacy-add',who:who,amount:f.amount.value,
+  source:f.source.value,note:f.note.value});
+ if(ok)location.reload();else say(msg,d.error||'บันทึกไม่สำเร็จ',1);});
+
+$$('.sLegDel').forEach(btn=>btn.addEventListener('click',async()=>{
+ if(!confirm('ลบยอดนี้? ขั้นตั้งต้นของคนนั้นจะคิดใหม่จากยอดที่เหลือ'))return;
+ const msg=$('#sLegMsg');say(msg,'กำลังลบ…');
+ const{ok,d}=await post({action:'legacy-delete',id:btn.dataset.id});
+ if(ok)location.reload();else say(msg,d.error||'ลบไม่สำเร็จ',1);}));
 })();
 """
 
@@ -276,8 +296,69 @@ def _history(st: dict, e) -> str:
                "spanel")
 
 
+def _founder(fd: dict, e) -> str:
+    """ยอดโดเนทก่อนมีระบบซีซัน -> ขั้นตั้งต้น + ป้ายผู้ก่อตั้ง (T-228)
+
+    หน้านี้เป็นหน้าแอดมิน ยอดรายคนจึงโชว์ได้ · API สาธารณะไม่มีค่าพวกนี้
+    """
+    if not fd:
+        return ""
+    sm = fd.get("summary") or {}
+    badge = fd.get("badge") or "ผู้ก่อตั้ง"
+    board = fd.get("board") or []
+    head = (f"<div class='snum'><div><small>คนที่โดเนทมาก่อน</small><b>{sm.get('people', 0)} คน</b></div>"
+            f"<div><small>ยอดรวมทั้งหมด</small><b>{baht(sm.get('total'))}</b></div>"
+            f"<div><small>ผ่านเว็บ</small><b>{baht(sm.get('web'))}</b></div>"
+            f"<div><small>กรอกเอง (รถ/ของ/โอนตรง)</small><b>{baht(sm.get('manual'))}</b></div></div>")
+    if board:
+        rows = "".join(
+            f"<tr><td>{e(str(r.get('who') or r['discord_id']))}"
+            f"<br><small class='sid'>{r['discord_id']}</small></td>"
+            f"<td class='r'>{baht(r['web'])}</td>"
+            f"<td class='r'>{baht(r['manual'])}</td><td class='r'><b>{baht(r['total'])}</b></td>"
+            f"<td>{e(r['emoji'])} {e(r['name'])}</td></tr>" for r in board)
+        table = ("<table class='stab shist'><thead><tr><th>ใคร</th><th class='r'>ผ่านเว็บ</th>"
+                 "<th class='r'>กรอกเอง</th><th class='r'>ยอดรวม</th><th>ขั้นตั้งต้น</th></tr></thead>"
+                 "<tbody>" + rows + "</tbody></table>")
+    else:
+        table = ("<p class='snote'>ยังไม่มียอดก่อนมีระบบซีซันเลย — ออเดอร์ที่จ่ายผ่านเว็บทุกใบ"
+                 "ถูกนับเข้าซีซันไปแล้ว และยังไม่มีใครถูกกรอกยอดรถ/ของเข้ามา</p>")
+    opts = "".join(f"<option value='{e(x['key'])}'>{e(x['name'])}</option>"
+                   for x in (fd.get("sources") or []))
+    form = ("<h3 style='margin:18px 0 6px;font-size:15px'>เพิ่มยอดที่ไม่ได้จ่ายผ่านเว็บ</h3>"
+            "<form id='sLeg' class='srow'>"
+            "<label class='fld'>ไอดี Discord<input name='who' inputmode='numeric' "
+            "placeholder='เลขไอดี 17-20 หลัก'><small>คลิกขวาที่ชื่อในดิส &gt; Copy User ID</small></label>"
+            "<label class='fld'>ยอด (บาท)<input name='amount' inputmode='text' placeholder='เช่น 1500'>"
+            "<small>ใส่ลบนำเพื่อหักออก เช่น -500</small></label>"
+            f"<label class='fld'>ที่มา<select name='source'>{opts}</select></label>"
+            "<label class='fld'>หมายเหตุ<input name='note' maxlength='200' placeholder='เช่น รถกระบะ 1 คัน'>"
+            "</label>"
+            "<button class='btn' type='submit'>บันทึกยอด</button></form>"
+            "<p id='sLegMsg' class='sok' role='status'></p>")
+    rows2 = fd.get("rows") or []
+    if rows2:
+        trs = "".join(
+            f"<tr><td>{e(str(r.get('who') or r['discord_id']))}"
+            f"<br><small class='sid'>{r['discord_id']}</small></td>"
+            f"<td class='r'>{baht(r['satang'])}</td>"
+            f"<td>{e(r['source_name'])}</td><td>{e(r['note'])}</td>"
+            f"<td class='r'><button class='btn alt sLegDel' type='button' "
+            f"data-id='{r['id']}'>ลบ</button></td></tr>" for r in rows2)
+        form += ("<h3 style='margin:18px 0 6px;font-size:15px'>ยอดที่กรอกไว้</h3>"
+                 "<table class='stab' id='sLegRows'><thead><tr><th>ใคร</th><th class='r'>ยอด</th>"
+                 "<th>ที่มา</th><th>หมายเหตุ</th><th class='r'>จัดการ</th></tr></thead><tbody>"
+                 + trs + "</tbody></table>")
+    note = (f"<p class='snote'>ยอดนี้ให้<b>ขั้นตั้งต้น + ป้าย \u201c{e(badge)}\u201d</b> เท่านั้น "
+            "<b>ไม่เข้าหลอดเป้าของซีซันใหม่</b> เพราะหลอดนับแต่เงินที่เข้าในซีซันนั้นจริงๆ · "
+            "\u201cผ่านเว็บ\u201d คิดจากออเดอร์ที่จ่ายแล้วแต่ยังไม่ถูกนับเข้าซีซันไหน "
+            "จึงนับซ้ำกับซีซันที่กำลังวิ่งไม่ได้ · โดเนทที่จ่ายเป็นรถ/ของ/โอนตรง ระบบไม่มีข้อมูล "
+            "ต้องกรอกเองที่นี่ · นับเฉพาะออเดอร์ที่<b>จ่ายก่อนซีซันแรกเริ่ม</b> เงินช่วงรอยต่อระหว่างซีซันไม่กลายเป็นผู้ก่อตั้ง · คืนเงินออเดอร์ยุคก่อนซีซัน ระบบมองไม่เห็น — กรอกยอดติดลบที่ฟอร์มข้างบนเพื่อหักออก</p>")
+    return win("ยอดโดเนทก่อนมีระบบซีซัน (" + badge + ")", head + table + form + note, "spanel")
+
+
 def render_season(st: dict, meta: dict, user: dict = None, csrf: str = "", login: bool = False,
-                  notice: str = "", nonce: str = "") -> str:
+                  notice: str = "", nonce: str = "", founder: dict = None) -> str:
     """st = backend.season_state() · หน้านี้เปิดได้เฉพาะคนแก้ร้าน (web_catalog กันไว้แล้ว)"""
     e = html.escape
     site = meta.get("site") or web_site.load("")
@@ -300,6 +381,9 @@ def render_season(st: dict, meta: dict, user: dict = None, csrf: str = "", login
                         "<small>ที่ Stripe หักจากทุกยอด</small></label>"
                         "<div class='fld w'><button class='btn' type='submit'>เปิดซีซัน</button>"
                         "<p id='sOpenMsg' class='sok' role='status'></p></div></form>", "spanel"))
+        fnd = _founder(founder, e)
+        if fnd:
+            main.append(fnd)
         state = {"csrf": csrf, "season": st}
         # editor=False: หน้านี้เป็นตัวแก้ของตัวเอง ไม่ต้องเอาแถบแก้หน้าเว็บของหน้าร้านมาซ้อน
         return shell(active="season", title="ซีซันโดเนท · " + (meta.get("title") or "Cookie Shop"), user=user,
@@ -401,6 +485,10 @@ def render_season(st: dict, meta: dict, user: dict = None, csrf: str = "", login
                     "<p class='snote'>เปิดซีซันใหม่ = ปิดซีซันนี้ให้เลย แล้ว<b>ส่วนเกินทบไปเป็นยอดเริ่มต้น</b>"
                     "ของซีซันใหม่ · รายจ่ายของซีซันใหม่เริ่มจากศูนย์ (ใส่ใหม่หรือก๊อปตัวเลขเดิมมาใส่) · "
                     "ยอดของแต่ละคนในซีซันเก่ายังเก็บไว้ดูย้อนหลังได้</p>", "spanel"))
+
+    fnd = _founder(founder, e)
+    if fnd:
+        main.append(fnd)
 
     hist = _history(st, e)
     if hist:
