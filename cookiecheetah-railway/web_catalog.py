@@ -211,8 +211,7 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
             return redirect("/")
         nonce = secrets.token_urlsafe(12)
         page = render_season(backend.season_state(), dict(backend.page_meta(), donate_on=backend.donate_enabled()),
-                             user=user, csrf=sess["c"], login=backend.login_enabled(), notice=notice, nonce=nonce,
-                             founder=backend.founder_state())
+                             user=user, csrf=sess["c"], login=backend.login_enabled(), notice=notice, nonce=nonce)
         return html_page(page, nonce, drop)
 
     async def admin_season(request):

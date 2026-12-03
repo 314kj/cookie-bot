@@ -1170,17 +1170,6 @@ def render_donate(catalog: dict, meta: dict, user: dict = None, csrf: str = "", 
     head_notice = ""
     if notice or meta.get("notice"):
         head_notice = f"<div class='wrap'><p class='msg'>{e(notice or meta.get('notice') or '')}</p></div>"
-    # ขั้นตั้งต้นจากยอดโดเนทก่อนมีระบบซีซัน (T-228) — ของเจ้าตัวคนเดียว ไม่ใช่ยอดคนอื่น
-    fnd = (me.get("founder") or {}) if isinstance(me, dict) else {}
-    if int(fnd.get("total") or 0) > 0:
-        head_notice += ("<div class='wrap'><p class='msg'>🏅 "
-                        + e(str(fnd.get("badge") or ""))
-                        + " · ยอดที่เคยให้มาก่อนหน้านี้รวม "
-                        + baht(fnd.get("total"))
-                        + (" → ขั้นตั้งต้น "
-                           + e(str(fnd.get("emoji") or "")) + " "
-                           + e(str(fnd.get("name") or "")) if int(fnd.get("tier") or 0) else "")
-                        + "</p></div>")
     if not on:
         head_notice += ("<div class='wrap'><p class='msg'>ยังไม่เปิดรอบซีซัน — ยอดที่จ่ายช่วงนี้"
                         "จะยังไม่ถูกนับเข้าหลอดหรือขั้นสมาชิก</p></div>")
