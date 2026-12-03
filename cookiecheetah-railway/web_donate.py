@@ -589,19 +589,80 @@ def render_donate_classic(catalog: dict, meta: dict, user: dict = None, csrf: st
 # หน้าเดิม (ตะกร้าหลายรายการ + โหมดแก้รายการของคนแก้ร้าน) ยังอยู่ที่ render_donate_classic
 # ======================================================================================
 
-# ภาพวาด 4 สถานะ (Gemini สไตล์ A: ผู้หญิง + แมวส้ม) เสิร์ฟเป็นไฟล์จาก assets/web ผ่าน /a/<ไฟล์>
-# ห้ามฝัง base64 (ไฟล์ใหญ่ ~0.5–0.7 MB ต่อภาพ · หน้าโหลดทีละภาพเดียวตามสถานะจริงของหลอด)
+# ภาพวาด 4 สถานะที่ Gemini วาดไว้ เลิกใช้ตั้งแต่รอบแก้ที่ 6 (T-221) — ฉากเป็นลายเส้นวาดในหน้าแทน
+# ไฟล์ยังอยู่ใน assets/web และค่านี้เก็บไว้ตามที่สั่ง (ภาพต้นแบบของสัดส่วนอยู่ kb/ref/T-211-donate/art-scene)
 ART = tuple(web_art.asset(f"donate-s{i}.jpg") for i in (1, 2, 3, 4))
-ART_ALT = ("คนดูแลเซิฟนั่งทำงานหน้าจอ กาแฟแก้วเดียว แมวส้มขดหลับข้างโน้ตบุ๊ก",
-           "คนดูแลเซิฟทรุดลงบนเก้าอี้ กาแฟสามแก้ว แมวส้มนั่งมองหน้าตาเฉย",
-           "คนดูแลเซิฟหันไปบ่นกับแมวส้มที่นั่งอยู่บนโต๊ะ",
-           "คนดูแลเซิฟหลับคาโต๊ะ แมวส้มนอนขดอยู่บนหลัง")
-ART_CAP = (("ยังไหวอยู่", "เพิ่งเริ่มซีซัน กาแฟยังแก้วเดียว แมวขดหลับข้างโน้ตบุ๊ก"),
-           ("เริ่มไม่ได้นอน", "กาแฟขึ้นเป็นสามแก้ว แมวนั่งมองหน้าตาเฉย"),
-           ("เริ่มบ่นกับแมว", "แมวไม่ตอบ แต่ก็ยังนั่งฟังอยู่ตรงนั้น"),
-           ("ได้นอนแล้ว", "ครบเป้าแล้ว ส่วนที่เกินทบไปเป็นทุนตั้งต้นของซีซันหน้า"))
-LEDE_TAIL = ("ซีซันนี้เพิ่งเริ่มนับ", "ซีซันนี้เดินมาได้สักพักแล้ว", "ตอนนี้มาได้เกินครึ่งของซีซันแล้ว",
-             "เหลืออีกนิดเดียวก็ครบซีซันนี้")
+
+# ฉากลายเส้น (SVG ในหน้า ไม่มีไฟล์รูป) — ยกจาก kb/ref/T-211-donate/mock-H-line.html ที่ Pie เคาะ 3 ธ.ค.
+# กฎการวาดอยู่ใน kb/ref/web-theme-3dec.md §8.2 · ของที่ห้ามใส่กลับอยู่ §8.4
+# ฟ้านอกหน้าต่างเปลี่ยนด้วยคลาส p12/p38/p66/p100 ที่ <html> (มาจาก stage_of) ไม่ใช่สีในนี้
+SCENE_SKY = ("นอกหน้าต่างฟ้ายังมืด", "นอกหน้าต่างฟ้ายังมืด เริ่มมีแสงจาง",
+             "นอกหน้าต่างฟ้าเริ่มสาง", "นอกหน้าต่างฟ้าสว่างแล้ว")
+SCENE_SVG = """<svg viewBox='0 0 1200 470' role='img' aria-label='{alt}'>
+<defs><linearGradient id='skyg' x1='0' y1='0' x2='0' y2='1'>
+<stop offset='0%' stop-color='var(--sky-a)'/><stop offset='100%' stop-color='var(--sky-b)'/>
+</linearGradient><clipPath id='winc'><rect x='1002' y='62' width='142' height='172' rx='5'/></clipPath></defs>
+<rect class='glass' x='1002' y='62' width='142' height='172' rx='5'/>
+<g clip-path='url(#winc)' class='stars'>
+<circle cx='1030' cy='96' r='2' fill='var(--star)'/><circle cx='1086' cy='80' r='1.6' fill='var(--star)'/>
+<circle cx='1112' cy='140' r='2' fill='var(--star)'/><circle cx='1046' cy='166' r='1.5' fill='var(--star)'/>
+<circle cx='1098' cy='196' r='1.8' fill='var(--star)'/></g>
+<rect class='ln' x='1002' y='62' width='142' height='172' rx='5'/>
+<path class='ln-2' d='M1073 62v172M1002 148h142'/>
+<path class='ln' d='M28 352h1144'/>
+<path class='ln-3' d='M214 352v96M986 352v96'/>
+<g><path class='fill-p' d='M250 300h40l-7 52h-26z'/>
+<path class='ln-2' d='M250 300h40l-7 52h-26z'/>
+<path class='fill-p' d='M244 292h52a4 4 0 010 8h-52a4 4 0 010-8z'/>
+<path class='ln-2' d='M244 292h52a4 4 0 010 8h-52a4 4 0 010-8z'/>
+<path class='ln-3' d='M262 292c0-6 4-9 8-9s8 3 8 9'/>
+<g class='steam'><path class='ln-3' d='M256 278c8-9-4-17 4-26M284 278c8-9-4-17 4-26'/></g></g>
+<g><path class='fill-p' d='M306 314h32l-6 38h-20z'/>
+<path class='ln-2' d='M306 314h32l-6 38h-20z'/>
+<path class='fill-p' d='M301 307h42a3.5 3.5 0 010 7h-42a3.5 3.5 0 010-7z'/>
+<path class='ln-2' d='M301 307h42a3.5 3.5 0 010 7h-42a3.5 3.5 0 010-7z'/>
+<g class='steam-b'><path class='ln-3' d='M322 294c7-8-3-14 3-22'/></g></g>
+<g class='breathe'>
+<path class='fill-p' d='M402 216c-26 10-38 34-40 66l-4 70h164l-4-70c-2-32-14-56-40-66z'/>
+<path class='ln' d='M402 216c-26 10-38 34-40 66l-4 70M522 352l-4-70c-2-32-14-56-40-66'/>
+<path class='ln-2' d='M424 192v22M456 192v22'/>
+<path class='ln-2' d='M400 216c12 18 68 18 80 0'/>
+<path class='ln-3' d='M430 230v28M450 230v24'/>
+<path class='ln' d='M366 276c-20 14-28 34-26 54 1 10 5 17 12 22'/>
+<path class='ln' d='M518 276c20 14 30 32 32 50 1 10-2 18-8 24'/>
+<path class='fill-p' d='M398 152a42 46 0 0184 0 42 46 0 01-84 0z'/>
+<path class='ln' d='M398 152a42 46 0 0184 0 42 46 0 01-84 0z'/>
+<path class='ln-2' d='M400 150c-2-32 16-48 40-48s42 16 40 48'/>
+<path class='ln-3' d='M432 108c-10 6-16 16-18 28'/>
+<path class='fill-p' d='M418 94a21 19 0 0142 0 21 19 0 01-42 0z'/>
+<path class='ln' d='M418 94a21 19 0 0142 0 21 19 0 01-42 0z'/>
+<path class='ln-3' d='M428 88c5-5 14-6 20-1'/>
+<g class='blink'><path class='ln-2' d='M418 156c4-6 11-6 15 0M447 156c4-6 11-6 15 0'/></g>
+<path class='ln-2' d='M430 176c6 6 14 6 20 0'/></g>
+<path class='fill-p' d='M596 332l24-94h120l24 94z'/>
+<path class='glass screen' d='M612 326l20-80h96l20 80z'/>
+<path class='ln' d='M596 332l24-94h120l24 94z'/>
+<path class='ln' d='M584 332h192l12 16H572z'/>
+<path class='ln-3' d='M640 340h80'/>
+<g class='tail'><path d='M918 338c34-4 44-28 32-48' fill='none' stroke='var(--brand-deep)'
+ stroke-width='2.6' stroke-linecap='round'/></g>
+<g><path class='fill-cat' d='M850 352c0-46 12-70 34-70s34 24 34 70z'/>
+<path class='fill-p' d='M872 352c0-28 5-42 12-42s12 14 12 42z'/>
+<path class='ln-2' d='M850 352c0-46 12-70 34-70s34 24 34 70'/>
+<path class='ln-3' d='M872 352c0-28 5-42 12-42s12 14 12 42'/>
+<path class='ln-3' d='M856 324c5 3 10 3 15 0M858 304c4 2 8 2 12 0'/>
+<path class='fill-cat' d='M862 238l-6-24 22 12z'/>
+<path class='ln-2' d='M862 238l-6-24 22 12z'/>
+<g class='ear'><path class='fill-cat' d='M906 238l6-24-22 12z'/>
+<path class='ln-2' d='M906 238l6-24-22 12z'/></g>
+<path class='fill-cat' d='M854 256a30 28 0 0160 0 30 28 0 01-60 0z'/>
+<path class='ln-2' d='M854 256a30 28 0 0160 0 30 28 0 01-60 0z'/>
+<circle cx='874' cy='252' r='2.8' fill='var(--ink)'/>
+<circle cx='894' cy='252' r='2.8' fill='var(--ink)'/>
+<path class='ln-3' d='M881 264h6l-3 4z'/></g>
+</svg>"""
+LEDE_TAIL = ("ยอดของซีซันนี้เพิ่งเริ่มเดิน", "ยอดของซีซันนี้มาได้สักพักแล้ว",
+             "ยอดมาได้เกินครึ่งของซีซันแล้ว", "เหลืออีกนิดเดียวก็ครบยอดของซีซันนี้")
 
 # ของที่ได้แต่ละขั้น — ตามตาราง T-212 §3 (ไม่โฆษณาโบนัสแต้ม เพราะยังไม่ได้ต่อเข้าการเติมแต้มจริง)
 TIER_PERKS = (("tag สมาชิกในดิส", "ห้องแชทสมาชิก", "ชื่ออยู่บนหน้าเว็บคนเลี้ยงเซิฟ", "กระเป๋าของขั้นชานม"),
@@ -609,15 +670,31 @@ TIER_PERKS = (("tag สมาชิกในดิส", "ห้องแชท�
               ("ของขั้นกาแฟทั้งหมด", "กระเป๋าของขั้น Matcha", "เข้าเซิฟได้ก่อนตอนคนเต็ม (เร็วๆ นี้)", "เสนอหัวข้อโหวตเรื่องเซิฟ"),
               ("ของขั้น Matcha ทั้งหมด", "กระเป๋าของขั้นเหล้า", "คำขอส่วนตัว 1 เรื่องต่อซีซัน",
                "ชื่อขึ้นเครดิตตอนปิดซีซัน"))
-TIER_ICON = (
-    "<svg width='30' height='30' viewBox='0 0 34 34' aria-hidden='true'>"
-    "<path class='ink' d='M9 11h16l-2 16H11zM13 11V7h8v4M12 18h10'/></svg>",
-    "<svg width='30' height='30' viewBox='0 0 34 34' aria-hidden='true'>"
-    "<path class='ink' d='M8 13h16v9a7 7 0 01-7 7h-2a7 7 0 01-7-7zM24 15h3a4 4 0 010 8h-3M13 9q2-3 0-5M19 9q2-3 0-5'/></svg>",
-    "<svg width='30' height='30' viewBox='0 0 34 34' aria-hidden='true'>"
-    "<path class='ink' d='M7 12h20v8a10 10 0 01-10 10 10 10 0 01-10-10zM11 16h12M17 6v4'/></svg>",
-    "<svg width='30' height='30' viewBox='0 0 34 34' aria-hidden='true'>"
-    "<path class='ink' d='M10 6h14l-2 10-5 4v8M12 28h10M12 16h10'/></svg>",
+# ของตกแต่งที่ได้ต่อขั้น (ของวางประดับในเกม ไม่ทำให้ตัวละครแข็งแกร่งขึ้น) — ชื่อตามสเปก §7
+TIER_GIFT = ("แก้วชานมไข่มุก", "แก้วกาแฟร้อน", "ชุดชามัทฉะ", "ขวดเหล้ากับแก้ว")
+# รูปของตกแต่งเป็นลายเส้นในหน้าเหมือนฉาก (§8.3) ชิ้นละ 1 จุดส้ม · ยกจาก mock-H
+TIER_ART = (
+    "<svg class='tier__art' viewBox='0 0 86 86' aria-hidden='true'>"
+    "<path class='ln-2' d='M26 30h34l-5 44H31z'/>"
+    "<path class='ln-2' d='M23 26h40a3 3 0 010 6H23a3 3 0 010-6z'/>"
+    "<path class='ln-2' d='M48 26l6-14' stroke='var(--brand)' stroke-width='5'/>"
+    "<circle cx='36' cy='64' r='3.4' fill='var(--ink)'/><circle cx='46' cy='66' r='3.4' fill='var(--ink)'/>"
+    "<circle cx='41' cy='56' r='3.4' fill='var(--ink)'/></svg>",
+    "<svg class='tier__art' viewBox='0 0 86 86' aria-hidden='true'>"
+    "<path d='M22 34h34v26a13 13 0 01-13 13h-8a13 13 0 01-13-13z' fill='var(--brand)'/>"
+    "<path class='ln-2' d='M22 34h34v26a13 13 0 01-13 13h-8a13 13 0 01-13-13z'/>"
+    "<path class='ln-2' d='M56 40h6a9 9 0 010 18h-6'/>"
+    "<path class='ln-3' d='M32 26c5-6-3-10 2-16M44 26c5-6-3-10 2-16'/></svg>",
+    "<svg class='tier__art' viewBox='0 0 86 86' aria-hidden='true'>"
+    "<path class='ln-2' d='M16 42h54v8a27 27 0 01-27 27 27 27 0 01-27-27z'/>"
+    "<path class='ln-3' d='M24 50h38'/>"
+    "<path class='ln-2' d='M54 42V18' stroke='var(--brand)' stroke-width='5'/>"
+    "<path class='ln-3' d='M48 42c0-10 3-16 6-16s6 6 6 16'/></svg>",
+    "<svg class='tier__art' viewBox='0 0 86 86' aria-hidden='true'>"
+    "<path class='ln-2' d='M30 16h12v14c10 6 12 14 12 24v20H18V54c0-10 2-18 12-24z'/>"
+    "<path d='M18 40h36v10H18z' fill='var(--brand)'/>"
+    "<path class='ln-2' d='M18 40h36'/>"
+    "<path class='ln-2' d='M60 52h14v14a7 7 0 01-7 7 7 7 0 01-7-7z'/></svg>",
 )
 
 
@@ -648,15 +725,26 @@ def _people_left(left: int, net: int) -> int:
     return -(-left // net) if left and net else 0
 
 
-def _day_head(title: str, desc: str, e) -> str:
-    return ("<!DOCTYPE html><html lang='th'><head><meta charset='utf-8'>"
+def _day_head(title: str, desc: str, e, sky: str = "p12") -> str:
+    """หัวเอกสาร · คลาส sky ที่ <html> คือช่วงความคืบหน้า (ฟ้านอกหน้าต่างของฉากอ่านค่าจากตรงนี้)"""
+    return (f"<!DOCTYPE html><html lang='th' class='{sky}'><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width, initial-scale=1'>"
             f"<title>{e(title)}</title><meta name='description' content='{e(desc)}'>"
             f"{DAY_FONTS}<style>{DAY_CSS}</style>")
 
 
-def _day_top(user, login: bool, e) -> str:
-    """แถบบน: ชื่อเว็บ + ลิงก์ข้ามฉาก + สลับโหมดสี 3 ทาง"""
+def _day_top(user, login: bool, e, on: bool = False, bar: dict = None) -> str:
+    """แถบบน: ชื่อเว็บ + ความคืบหน้าย่อ + ลิงก์ข้ามฉาก + สลับโหมดสี 3 ทาง"""
+    bar = bar or {}
+    live = ""
+    if on and int(bar.get("total") or 0) > 0:
+        pct = min(100.0, float(bar.get("pct") or 0))
+        left = int(bar.get("left") or 0)
+        note = (f"<span class='live__note'>เหลือ <span class='num'>{_n(left)}</span> ฿</span>"
+                if left > 0 else "<span class='live__note'>ครบเป้าแล้ว</span>")
+        live = (f"<span class='live'><span class='live__pct'>{pct:.0f}%</span>"
+                f"<span class='live__mini' role='img' aria-label='ความคืบหน้าของซีซัน {pct:.0f}%'>"
+                f"<i style='width:{pct:.2f}%'></i></span>{note}</span>")
     if user:
         avatar = f"<img src='{e(user.get('avatar') or '')}' alt=''>" if user.get("avatar") else ""
         who = f"<span class='who'>{avatar}{e(user.get('name') or '')}</span>"
@@ -666,6 +754,7 @@ def _day_top(user, login: bool, e) -> str:
         who = ""
     return ("<header class='top'><div class='wrap top__in'>"
             "<a class='mark' href='/'>Cookie <b>Cheetah</b></a><nav>"
+            f"{live}"
             "<a href='#give'>ช่วยออกค่าเช่า</a><a href='#bill'>บิลของเซิฟ</a><a href='/'>ร้านคุกกี้</a>"
             f"{who}"
             "<div class='modes' role='group' aria-label='โหมดสีของหน้า'>"
@@ -675,47 +764,61 @@ def _day_top(user, login: bool, e) -> str:
 
 
 def _day_hero(on: bool, sn: dict, bar: dict, e) -> str:
-    """ฉากที่ 1: นี่คือใคร + ตอนนี้เป็นยังไง (หลอดเดียวของทั้งหน้า + ภาพวาดตามสถานะจริง)"""
+    """ฉากที่ 1: ลายเส้นวาดในหน้า + หลอดเดียวของทั้งหน้า (ฟ้านอกหน้าต่างเปลี่ยนตาม % จริงของหลอด)"""
     pct = float(bar.get("pct") or 0) if on else 0.0
     st = stage_of(pct)
-    cap_b, cap_p = ART_CAP[st - 1]
-    art = (f"<div class='art'>"
-           f"<img src='{ART[st - 1]}' alt='{e(ART_ALT[st - 1])}' width='1280' height='853'>"
-           f"<p class='art__cap'><b>{cap_b}</b>"
-           + (f"<span>{pct:.0f}% แล้ว · {cap_p}</span>" if on else f"<span>{cap_p}</span>")
-           + "</p></div>")
-    if on:
-        lede = "เซิฟนี้ไม่มีสปอนเซอร์ ค่าเช่าเครื่องออกกันเองทุกเดือน " + LEDE_TAIL[st - 1]
+    alt = ("คนดูแลเซิฟนั่งทำงานกลางดึกหน้าโน้ตบุ๊ก หันไปคุยกับแมวส้มที่นั่งอยู่บนโต๊ะ "
+           + SCENE_SKY[st - 1])
+    art = f"<div class='draw'>{SCENE_SVG.format(alt=e(alt))}</div>"
+    total = int(bar.get("total") or 0) if on else 0
+    done = on and total > 0 and int(bar.get("left") or 0) <= 0
+    if on and total > 0:
+        lede = ("เซิฟนี้ไม่มีสปอนเซอร์ ค่าเช่าเครื่องออกกันเองทุกเดือน "
+                + ("ครบยอดของซีซันนี้แล้ว" if done else LEDE_TAIL[st - 1]))
         carry = []
         if int(sn.get("carry_in") or 0) > 0:
             carry.append(f"รวมยอดที่ทบมาจากซีซันก่อน {_n(sn['carry_in'])} บาทแล้ว")
         if int(sn.get("carry_out") or 0) > 0:
             carry.append(f"เกินเป้ามา {_n(sn['carry_out'])} บาท ทบไปเป็นทุนตั้งต้นของซีซันหน้า")
+        p = min(100.0, pct)
+        # ป้าย % อยู่ในหลอดเมื่อหลอดยาวพอ ไม่งั้นย้ายออกมาข้างนอก (ตัวเลขน้อยๆ จะได้ไม่ถูกตัด)
+        # หลอดเกือบเต็ม: หยุดป้ายไว้ที่ 88% ไม่งั้นไปทับเลขเป้าที่ปลายหลอด
+        inside = p >= 16
+        at = min(p, 88.0) if inside else p
+        pct_lbl = (f"<span class='track__pct{'' if inside else ' track__pct--out'}' "
+                   f"style='inset-inline-start:{at:.2f}%;translate:{'-115%' if inside else '10%'} 0'>"
+                   f"{pct:.0f}%</span>")
+        people = int(sn.get("people") or 0)
+        tail = (f"<span>เหลืออีก <b class='num'>{_n(bar.get('left'))}</b> ฿"
+                + (f" · คนช่วยแล้ว <b class='num'>{people:,}</b> คน" if people else "") + "</span>"
+                if int(bar.get("left") or 0) > 0 else "<span>ครบเป้าของซีซันนี้แล้ว</span>")
         gauge = (
-            "<div class='gauge'><div class='gauge__nums'>"
-            f"<span class='gauge__big'>{pct:.0f}%</span>"
-            f"<span class='gauge__of'>ได้มาแล้ว <b class='num'>{_n(bar.get('have'))}</b> "
-            f"จาก <b class='num'>{_n(bar.get('total'))}</b> บาท<br>"
-            f"เหลืออีก <b class='num'>{_n(bar.get('left'))}</b> บาท</span></div>"
-            "<div class='track' role='img' "
-            f"aria-label='หลอดซีซันนี้ {pct:.0f} เปอร์เซ็นต์ของเป้า {_n(bar.get('total'))} บาท'>"
-            f"<div class='track__have' style='width:{min(100.0, pct):.2f}%'></div>"
-            f"<div class='track__you' id='you' style='inset-inline-start:{min(100.0, pct):.2f}%;"
+            "<div class='gauge'><div class='track' role='img' "
+            f"aria-label='ได้มาแล้ว {_n(bar.get('have'))} จาก {_n(bar.get('total'))} บาท "
+            f"คิดเป็น {pct:.0f} เปอร์เซ็นต์'>"
+            f"<div class='track__have' style='width:{p:.2f}%'></div>"
+            f"<div class='track__you' id='you' style='inset-inline-start:{p:.2f}%;"
             f"width:{max(0.0, 100 - pct):.2f}%'></div>"
-            "<div class='track__ticks'><span style='left:25%'></span><span style='left:50%'></span>"
-            "<span style='left:75%'></span></div></div>"
-            f"<div class='scale'><span>0</span><span>{_n(bar.get('total'))} บาท</span></div>"
+            f"{pct_lbl}<span class='track__goal'>{_n(bar.get('total'))} ฿</span></div>"
+            f"<p class='gauge__under'><span>ได้มาแล้ว <b class='num'>{_n(bar.get('have'))}</b> ฿</span>"
+            f"{tail}</p>"
             + (f"<p class='lbl' style='margin-top:var(--s-xs)'>{' · '.join(carry)}</p>" if carry else "")
             + "</div>")
+    elif on:
+        # เปิดซีซันแล้วแต่ยังไม่ได้กรอกรายจ่าย = ยังไม่มีเป้า · ห้ามขึ้นหลอดหรือคำว่าครบเป้า (เป้าเป็น 0)
+        lede = "เซิฟนี้ไม่มีสปอนเซอร์ ค่าเช่าเครื่องออกกันเองทุกเดือน ซีซันนี้เพิ่งเปิด"
+        gauge = ("<p class='msg'>ซีซันนี้ยังไม่ได้ตั้งเป้า (ยังไม่ได้กรอกรายจ่าย) "
+                 "ยอดที่ช่วยตอนนี้ยังถูกเก็บเป็นทุนไว้ให้ครบถ้วน หลอดจะขึ้นตอนตั้งเป้าแล้ว</p>")
     else:
         lede = "เซิฟนี้ไม่มีสปอนเซอร์ ค่าเช่าเครื่องออกกันเองทุกเดือน รอบใหม่กำลังจะเปิด"
         gauge = "<p class='msg'>ยังไม่เปิดรอบซีซัน หลอดกับบิลจะขึ้นตอนเปิดรอบใหม่</p>"
-    return ("<section class='hero'><div class='wrap hero__grid'><div>"
-            "<h1>ซื้อเวลานอน<br><em>ให้คนดูแลเซิฟ</em></h1>"
+    return ("<section class='hero'>" + art
+            + "<div class='wrap hero__over'><div class='hero__grid'><div>"
+            "<h1>ซื้อกาแฟกับเวลาพัก <em>ให้คนดูแลเซิฟ</em></h1>"
             f"<p class='hero__lede'>{lede}</p>"
             "<div class='hero__row'><a class='btn' href='#give'>ช่วยออกค่าเช่า</a>"
-            "<a class='btn btn--ghost' href='#bill'>ขอดูบิลก่อน</a></div>"
-            f"{gauge}</div>{art}</div></section>")
+            "<a class='btn btn--ghost' href='#bill'>ขอดูบิลก่อน</a></div></div>"
+            f"<div>{gauge}</div></div></div></section>")
 
 
 def _day_give(catalog: dict, items: list, cuts, on: bool, fee_bps: int, bar: dict, me: dict, user,
@@ -860,27 +963,38 @@ def _day_give(catalog: dict, items: list, cuts, on: bool, fee_bps: int, bar: dic
 
 
 def _day_bill(on: bool, sn: dict, segs: list, tgt: dict, fee_bps: int, e) -> str:
-    """ฉากที่ 3 (ขั้นตอนที่ 2): เงินไปไหน — บิลรายบรรทัด (Pie เปิดให้คนนอกเห็นทุกบรรทัด 2 ธ.ค.)"""
+    """ฉากที่ 3 (ขั้นตอนที่ 2): เงินไปไหน — บิลแยกเป็นใบๆ (Pie เปิดให้คนนอกเห็นทุกบรรทัด 2 ธ.ค.)"""
     head = ("<span class='step'><i>2</i>เงินไปไหน</span>"
             "<h2>บิลใบเดียวกับที่จ่ายจริงทุกเดือน</h2>")
     if not on or not segs:
+        why = ("ซีซันนี้เปิดแล้วแต่ยังไม่ได้กรอกรายการค่าใช้จ่าย บิลจะขึ้นตรงนี้ทันทีที่กรอก"
+               if on else "รายการค่าใช้จ่ายจะขึ้นตอนเปิดรอบใหม่")
         return ("<section class='scene' id='bill'><div class='wrap'>" + head
-                + "<p class='msg'>รายการค่าใช้จ่ายจะขึ้นตอนเปิดรอบใหม่</p></div></section>")
+                + f"<p class='msg'>{why}</p></div></section>")
     months = int(sn.get("months") or 0)
-    rows = []
+    left = int((sn.get("bar") or {}).get("left") or 0)
+    slips = []
     for s in segs:
-        when = (f"{fee_bps / 100:g}% ของยอด" if s.get("id") is None
-                else "ทุกเดือน" if s.get("every_month") else "ครั้งเดียวจบ")
-        rows.append(f"<tr><td>{e(s.get('label') or '')}</td><td class='when'>{when}</td>"
-                    f"<td><span class='num'>{_n(s.get('amount'))}</span></td></tr>")
+        amount = int(s.get("amount") or 0)
+        if s.get("id") is None:  # ช่วงค่าธรรมเนียม (ไม่ใช่รายการที่ Pie กรอก)
+            when, stamp = f"{fee_bps / 100:g}% ของยอดที่รับ", "คิดจากยอด"
+        elif s.get("every_month") and months > 0:
+            when, stamp = f"{_n(amount // months)} × {months} เดือน", "ทุกเดือน"
+        else:
+            when, stamp = "จ่ายรอบเดียวของซีซันนี้", "ครั้งเดียวจบ"
+        slips.append(f"<div class='slip'><span class='slip__k'>{e(s.get('label') or '')}</span>"
+                     f"<span class='slip__v'>{_n(amount)}</span>"
+                     f"<span class='slip__when'>{when}</span>"
+                     f"<span class='slip__stamp'>{stamp}</span></div>")
+    total_stamp = f"ยังขาด {_n(left)}" if left > 0 else "ครบแล้ว"
+    slips.append("<div class='slip slip--total'><span class='slip__k'>รวมทั้งซีซัน</span>"
+                 f"<span class='slip__v'>{_n(tgt.get('total'))}</span>"
+                 f"<span class='slip__when'>ซีซันนี้ยาว {months} เดือน</span>"
+                 f"<span class='slip__stamp'>{total_stamp}</span></div>")
     return ("<section class='scene' id='bill'><div class='wrap'>" + head
-            + f"<p class='scene__lede'>ไม่มีอะไรซ่อน ซีซันนี้ยาว {months} เดือน "
-              'รายการที่เป็น "ทุกเดือน" คูณจำนวนเดือนแล้วในช่องขวา</p>'
-            + "<table class='bill'><thead><tr><th>รายการ</th><th>จ่ายเมื่อไหร่</th>"
-              "<th>รวมทั้งซีซัน</th></tr></thead><tbody>"
-            + "".join(rows)
-            + "<tr class='sum'><td>ต้องหาให้ได้ทั้งซีซัน</td><td></td>"
-              f"<td><span class='num'>{_n(tgt.get('total'))}</span></td></tr></tbody></table>"
+            + "<p class='scene__lede'>ไม่มีอะไรซ่อน ทุกใบคือยอดรวมทั้งซีซันแล้ว "
+              "ใบที่เขียนว่า \"ทุกเดือน\" บอกยอดต่อเดือนไว้ข้างล่าง</p>"
+            + f"<div class='slips'>{''.join(slips)}</div>"
             + "</div></section>")
 
 
@@ -892,19 +1006,21 @@ def _day_tiers(cuts, names, my_tier: int, on: bool, e) -> str:
         perks = "".join(f"<li>{p}</li>" for p in TIER_PERKS[i])
         mine = ("<p class='here'><span class='chip'>ขั้นของคุณตอนนี้</span></p>" if my_tier == i + 1 else "")
         cards.append(f"<div class='tier{' tier--on' if my_tier == i + 1 else ''}'>"
-                     f"{TIER_ICON[i]}<h3>{e(str(info.get('name') or ''))}</h3>"
-                     f"<span class='num'>ตั้งแต่ {_n(cut)} ฿</span><ul>{perks}</ul>{mine}</div>")
+                     f"{TIER_ART[i]}<h3>{e(str(info.get('name') or ''))}</h3>"
+                     f"<span class='num'>ตั้งแต่ {_n(cut)} ฿</span>"
+                     f"<p class='tier__gift'>ของตกแต่ง: <b>{TIER_GIFT[i]}</b></p>"
+                     f"<ul>{perks}</ul>{mine}</div>")
     lede = ("นับยอดที่ช่วยในซีซันนี้เท่านั้น แต้มคุกกี้ที่มีอยู่เดิมไม่เกี่ยว "
             "ขั้นที่ได้แล้วไม่ลดกลางซีซัน เว้นแต่มีการคืนเงิน")
     if not on:
         lede += " · ตัวเลขนี้เป็นของรอบที่แล้ว รอบใหม่ตั้งใหม่ได้"
     return ("<section class='scene'><div class='wrap'>"
             "<span class='step'><i>3</i>ของตอบแทน</span>"
-            "<h2>ช่วยแล้วได้อะไรกลับบ้าง</h2>"
+            "<h2>Cookie Tier Donator</h2>"
             f"<p class='scene__lede'>{lede}</p>"
             f"<div class='tiers'>{''.join(cards)}</div>"
-            "<p class='fine'>ของทุกอย่างเป็นของตกแต่ง ความสะดวก และสิทธิ์ในชุมชน "
-            "<b>ไม่มีอะไรทำให้ตัวละครแข็งแกร่งขึ้น</b> กฎข้อนี้ไม่เปลี่ยนไม่ว่าจะช่วยเท่าไหร่ "
+            "<p class='fine'>ของตกแต่งเป็นของวางประดับในเกม "
+            "<b>ไม่มีอะไรทำให้ตัวละครแข็งแกร่งขึ้น</b> "
             "· ของบางอย่างยังทำอยู่ ทยอยเปิดให้ในซีซันนี้</p>"
             "</div></section>")
 
@@ -1071,11 +1187,13 @@ def render_donate(catalog: dict, meta: dict, user: dict = None, csrf: str = "", 
              "tier": int(me.get("tier") or 0) if me.get("on") else 0,
              "left": int(bar.get("left") or 0) if on else 0, "orders": orders}
     title = f"ช่วยออกค่าเช่าเซิฟ · {meta.get('title') or 'Cookie Cheetah'}"
-    desc = ("ซื้อเวลานอนให้คนดูแลเซิฟ Cookie Cheetah — เปิดบิลค่าใช้จ่ายของเซิฟทุกบรรทัด "
+    desc = ("ซื้อกาแฟกับเวลาพักให้คนดูแลเซิฟ Cookie Cheetah — เปิดบิลค่าใช้จ่ายของเซิฟทุกบรรทัด "
             "พร้อมหลอดซีซันและของตอบแทนตามขั้น")
-    return (_day_head(title, desc, e) + page_css + "</head><body>"
+    # ช่วงความคืบหน้าของฉาก: ฟ้านอกหน้าต่างอ่านจากคลาสที่ <html> (ไม่ใช่ของที่คนกดเลือก)
+    sky = ("p12", "p38", "p66", "p100")[stage_of(float(bar.get("pct") or 0) if on else 0.0) - 1]
+    return (_day_head(title, desc, e, sky) + page_css + "</head><body>"
             + modes + "".join(radios)
-            + _day_top(user, login, e) + "<main>" + head_notice
+            + _day_top(user, login, e, on, bar) + "<main>" + head_notice
             + _day_hero(on, sn, bar, e) + give
             + _day_bill(on, sn, segs, tgt, fee_bps, e)
             + _day_tiers(cuts, names, my_tier, on, e)

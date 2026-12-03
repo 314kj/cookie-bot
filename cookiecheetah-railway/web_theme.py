@@ -508,33 +508,44 @@ DAY_CSS = """
 --l-paper:#FBF7F1;--l-paper-2:#FFFCF6;--l-paper-3:#F1E9DD;--l-line:#E2D6C5;
 --l-ink:#1A1613;--l-ink-2:#4A4038;--l-muted:#756858;
 --l-brand:#FF5B2E;--l-brand-ink:#1A1613;--l-brand-deep:#C23C13;--l-brand-soft:#FFE6DB;
+--l-wall-a:#FDF8F1;--l-wall-b:#EFE3D2;
 --l-sh:0 1px 2px rgba(26,22,19,.05),0 10px 28px -14px rgba(26,22,19,.22);
---l-sh-lift:0 2px 4px rgba(26,22,19,.06),0 20px 44px -18px rgba(26,22,19,.3);
+--l-sh-lift:0 2px 4px rgba(26,22,19,.06),0 22px 46px -18px rgba(26,22,19,.32);
 /* โหมดมืด */
 --d-paper:#141110;--d-paper-2:#1E1A17;--d-paper-3:#2A241F;--d-line:#3A322B;
 --d-ink:#F7F1E8;--d-ink-2:#D6CCBF;--d-muted:#9C8F80;
 --d-brand:#FF7A4D;--d-brand-ink:#141110;--d-brand-deep:#FFA179;--d-brand-soft:#3A2217;
+--d-wall-a:#1B1613;--d-wall-b:#0E0B0A;
 --d-sh:0 1px 2px rgba(0,0,0,.4),0 10px 28px -14px rgba(0,0,0,.7);
---d-sh-lift:0 2px 4px rgba(0,0,0,.45),0 20px 44px -18px rgba(0,0,0,.8);
+--d-sh-lift:0 2px 4px rgba(0,0,0,.45),0 22px 46px -18px rgba(0,0,0,.8);
 /* ชุดที่ทำงานอยู่ (ค่าเริ่มต้น = สว่าง) */
 --paper:var(--l-paper);--paper-2:var(--l-paper-2);--paper-3:var(--l-paper-3);--line:var(--l-line);
 --ink:var(--l-ink);--ink-2:var(--l-ink-2);--muted:var(--l-muted);
 --brand:var(--l-brand);--brand-ink:var(--l-brand-ink);--brand-deep:var(--l-brand-deep);--brand-soft:var(--l-brand-soft);
+--wall-a:var(--l-wall-a);--wall-b:var(--l-wall-b);
 --sh:var(--l-sh);--sh-lift:var(--l-sh-lift);
 color-scheme:light;
+/* ฟ้านอกหน้าต่างของฉาก: ชุดสีต่อช่วงความคืบหน้า (คลาสอยู่ที่ <html> มาจาก stage_of()) */
+--sky12-a:#0C1130;--sky12-b:#1B1C3C;
+--sky38-a:#141A3A;--sky38-b:#2A2450;
+--sky66-a:#241F46;--sky66-b:#46325C;
+--sky100-a:#E79A42;--sky100-b:#FFD39B;
+--sky-a:var(--sky12-a);--sky-b:var(--sky12-b);
+--mask-on:#000;--star:#FFFFFF66;
 --f-d:"Bai Jamjuree",sans-serif;--f-b:"Anuphan",ui-sans-serif,sans-serif;
 --r-sm:10px;--r-md:16px;--r-lg:26px;
 --s-xs:8px;--s-sm:12px;--s-md:16px;--s-lg:24px;--s-xl:40px;--s-2xl:64px;
 --t-xs:0.8125rem;--t-sm:0.875rem;--t-lg:1.25rem;
---t-display:clamp(2rem,3.4vw + 0.7rem,3.2rem);--t-section:clamp(1.5rem,1.8vw + 0.8rem,2.1rem);
---t-title:clamp(1.1rem,0.6vw + 0.9rem,1.35rem);--t-lead:clamp(1.05rem,0.3vw + 0.95rem,1.18rem);
+--t-display:clamp(2rem,3.6vw + 0.6rem,3.3rem);--t-section:clamp(1.4rem,1.6vw + 0.8rem,1.95rem);
+--t-title:clamp(1.05rem,0.5vw + 0.9rem,1.28rem);--t-lead:clamp(1.05rem,0.3vw + 0.95rem,1.18rem);
 --ease:cubic-bezier(0.16,1,0.3,1);--dur:180ms;--dur-l:420ms;
---container:1080px;--gutter:clamp(20px,4vw,44px)}
+--container:1120px;--gutter:clamp(20px,4vw,44px)}
 /* โหมดมืด: คนกดเลือกเอง */
 :root:has(#m-dark:checked){
 --paper:var(--d-paper);--paper-2:var(--d-paper-2);--paper-3:var(--d-paper-3);--line:var(--d-line);
 --ink:var(--d-ink);--ink-2:var(--d-ink-2);--muted:var(--d-muted);
 --brand:var(--d-brand);--brand-ink:var(--d-brand-ink);--brand-deep:var(--d-brand-deep);--brand-soft:var(--d-brand-soft);
+--wall-a:var(--d-wall-a);--wall-b:var(--d-wall-b);
 --sh:var(--d-sh);--sh-lift:var(--d-sh-lift);
 color-scheme:dark}
 /* โหมดมืด: ตามที่เครื่องตั้งไว้ */
@@ -543,14 +554,21 @@ color-scheme:dark}
 --paper:var(--d-paper);--paper-2:var(--d-paper-2);--paper-3:var(--d-paper-3);--line:var(--d-line);
 --ink:var(--d-ink);--ink-2:var(--d-ink-2);--muted:var(--d-muted);
 --brand:var(--d-brand);--brand-ink:var(--d-brand-ink);--brand-deep:var(--d-brand-deep);--brand-soft:var(--d-brand-soft);
+--wall-a:var(--d-wall-a);--wall-b:var(--d-wall-b);
 --sh:var(--d-sh);--sh-lift:var(--d-sh-lift);
 color-scheme:dark}}
+:root.p12{--sky-a:var(--sky12-a);--sky-b:var(--sky12-b)}
+:root.p38{--sky-a:var(--sky38-a);--sky-b:var(--sky38-b)}
+:root.p66{--sky-a:var(--sky66-a);--sky-b:var(--sky66-b)}
+:root.p100{--sky-a:var(--sky100-a);--sky-b:var(--sky100-b)}
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{overflow-x:clip}
 html{scroll-padding-top:76px}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 1rem/1.62 var(--f-b);-webkit-font-smoothing:antialiased;
 caret-color:var(--brand);scrollbar-color:var(--line) var(--paper);
+background-image:radial-gradient(120% 80% at 50% 0%,var(--wall-a) 0%,var(--wall-b) 72%,var(--paper) 100%);
+background-attachment:fixed;
 transition:background-color var(--dur) var(--ease),color var(--dur) var(--ease)}
 ::selection{background:var(--brand);color:var(--brand-ink)}
 h1,h2,h3{margin:0;text-wrap:balance;font-family:var(--f-d);font-weight:700;letter-spacing:-0.01em}
@@ -563,17 +581,23 @@ a{color:var(--brand-deep)}
 .wrap{width:100%;max-width:var(--container);margin-inline:auto;padding-inline:var(--gutter)}
 .num{font-family:var(--f-d);font-weight:700;font-variant-numeric:tabular-nums}
 .lbl{font-size:var(--t-sm);font-weight:600;color:var(--muted)}
-/* ---------- หัวเว็บ ---------- */
-.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--paper) 90%,transparent);
+/* ---------- แถบติดขอบจอ ---------- */
+.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--paper) 88%,transparent);
 backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.top__in{display:flex;align-items:center;gap:var(--s-md);min-height:62px;flex-wrap:wrap}
-.mark{font-family:var(--f-d);font-weight:700;font-size:1.15rem;color:var(--ink);text-decoration:none}
+.top__in{display:flex;align-items:center;gap:var(--s-md);min-height:58px;flex-wrap:wrap}
+.mark{font-family:var(--f-d);font-weight:700;font-size:1.05rem;color:var(--ink);text-decoration:none;white-space:nowrap}
 .mark b{color:var(--brand-deep)}
 .top nav{display:flex;gap:var(--s-md);align-items:center;margin-inline-start:auto;font-size:var(--t-sm);font-weight:600;flex-wrap:wrap}
 .top nav a:not(.btn){color:var(--ink-2);text-decoration:none}
 .top nav a:not(.btn):hover{color:var(--ink);text-decoration:underline;text-underline-offset:.25em}
 .top .who{display:flex;align-items:center;gap:var(--s-xs);color:var(--ink-2)}
 .top .who img{width:26px;height:26px;border-radius:999px;border:1px solid var(--line)}
+/* ความคืบหน้าย่อบนแถบ (เห็นตลอดแม้เลื่อนลงไปอ่านบิล) */
+.live{display:flex;align-items:center;gap:var(--s-xs);font-size:var(--t-sm)}
+.live__pct{font-family:var(--f-d);font-weight:700;color:var(--brand-deep)}
+.live__mini{width:clamp(56px,11vw,130px);height:8px;border-radius:999px;background:var(--paper-3);overflow:hidden}
+.live__mini i{display:block;height:100%;background:var(--brand)}
+.live__note{color:var(--muted);white-space:nowrap}
 /* สลับโหมดสี 3 ทาง (radio + CSS ไม่ใช้ JS) */
 .modes{display:flex;gap:2px;padding:4px;border:1px solid var(--line);border-radius:999px;background:var(--paper-3)}
 .modes label{padding:var(--s-xs) var(--s-sm);border-radius:999px;font:600 var(--t-xs)/1 var(--f-b);color:var(--muted);
@@ -586,9 +610,9 @@ cursor:pointer;transition:background-color var(--dur) var(--ease),color var(--du
 #m-light:focus-visible ~ .top .modes label[for="m-light"],
 #m-dark:focus-visible ~ .top .modes label[for="m-dark"]{outline:3px solid var(--brand-deep);outline-offset:2px}
 /* ---------- ปุ่ม ---------- */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s-xs);min-height:52px;padding:0 var(--s-lg);
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s-xs);min-height:54px;padding:0 var(--s-lg);
 white-space:nowrap;background:var(--brand);color:var(--brand-ink);border:1px solid var(--brand);border-radius:999px;
-font:700 1rem/1 var(--f-b);text-decoration:none;cursor:pointer;box-shadow:var(--sh);
+font:700 1.02rem/1 var(--f-b);text-decoration:none;cursor:pointer;box-shadow:var(--sh);
 transition:translate var(--dur) var(--ease),box-shadow var(--dur) var(--ease),background-color var(--dur) var(--ease)}
 .btn:hover{translate:0 -2px;box-shadow:var(--sh-lift)}
 .btn:active{translate:0 1px;box-shadow:var(--sh)}
@@ -596,6 +620,34 @@ transition:translate var(--dur) var(--ease),box-shadow var(--dur) var(--ease),ba
 .btn--ghost:hover{border-color:var(--ink)}
 .btn--sm{min-height:40px;padding:0 var(--s-md);font-size:var(--t-sm)}
 .btn:disabled{background:var(--paper-3);color:var(--muted);border-color:var(--line);box-shadow:none;cursor:not-allowed;translate:0}
+/* ---------- ฉากวาดเส้น (SVG ในหน้า ไม่มีไฟล์รูป) ---------- */
+.draw{width:100%;max-width:1320px;margin-inline:auto}
+.draw svg{width:100%;height:auto}
+.ln{fill:none;stroke:var(--ink);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.ln-2{fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.ln-3{fill:none;stroke:var(--ink-2);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.fill-p{fill:var(--paper-2)}
+.fill-cat{fill:var(--brand)}
+.glass{fill:url(#skyg)}
+.steam{animation:steam 3.4s var(--ease) infinite}
+.steam-b{animation:steam 3.4s var(--ease) 1.6s infinite}
+.tail{animation:tail 3s ease-in-out infinite;transform-origin:916px 336px}
+.ear{animation:ear 5s ease-in-out infinite;transform-origin:906px 232px}
+.breathe{animation:breathe 4.5s ease-in-out infinite;transform-origin:432px 340px}
+.blink{animation:blink 7s steps(1) infinite}
+.screen{animation:screen 6s ease-in-out infinite}
+.stars{animation:drift 30s linear infinite}
+:root.p100 .stars{display:none}   /* ฟ้าสว่างแล้วไม่มีดาว */
+@keyframes steam{0%{opacity:0;transform:translateY(6px)}35%{opacity:.9}100%{opacity:0;transform:translateY(-22px)}}
+@keyframes tail{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(10deg)}}
+@keyframes ear{0%,92%,100%{transform:rotate(0)}95%{transform:rotate(-9deg)}}
+@keyframes breathe{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.012)}}
+@keyframes blink{0%,95%{opacity:1}96%,98%{opacity:0}99%,100%{opacity:1}}
+@keyframes screen{0%,100%{opacity:.22}50%{opacity:.4}}
+@keyframes drift{0%{transform:translateX(0)}100%{transform:translateX(18px)}}
+@keyframes fillup{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes pulse{0%,100%{opacity:.08}50%{opacity:.22}}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
 /* ---------- ฉาก ---------- */
 .scene{padding-block:var(--s-2xl)}
 .scene + .scene{border-top:1px solid var(--line)}
@@ -604,41 +656,38 @@ transition:translate var(--dur) var(--ease),box-shadow var(--dur) var(--ease),ba
 color:var(--brand-deep);font-family:var(--f-d);font-size:var(--t-xs);font-style:normal}
 .scene h2{margin-top:var(--s-sm);font-size:var(--t-section);line-height:1.15}
 .scene__lede{margin-top:var(--s-xs);max-width:56ch;color:var(--ink-2)}
-.hero{padding-block:var(--s-2xl) var(--s-xl)}
-.hero__grid{display:grid;gap:var(--s-xl);grid-template-columns:minmax(0,1fr);align-items:center}
-@media (min-width:880px){.hero__grid{grid-template-columns:minmax(0,6fr) minmax(0,6fr)}}
+.hero{position:relative;padding-top:var(--s-sm);padding-bottom:var(--s-xl)}
+.hero__over{position:relative;z-index:2;margin-top:clamp(-110px,-6vw,-20px)}
+.hero__grid{display:grid;gap:var(--s-lg);grid-template-columns:minmax(0,1fr);align-items:end}
+@media (min-width:880px){.hero__grid{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}}
 .hero h1{font-size:var(--t-display);line-height:1.1}
 .hero h1 em{font-style:normal;color:var(--brand-deep)}
-.hero__lede{margin-top:var(--s-md);max-width:36ch;color:var(--ink-2);font-size:var(--t-lead)}
-.hero__row{display:flex;flex-wrap:wrap;gap:var(--s-sm);margin-top:var(--s-lg)}
-/* ภาพวาดอยู่บน "กระดาษ" เสมอ แม้ในโหมดมืด เพราะตัวไฟล์ภาพมีพื้นครีมติดมาด้วย */
-.art{position:relative;border-radius:var(--r-lg);background:var(--l-paper-2);color:var(--l-ink);
-border:1px solid var(--line);box-shadow:var(--sh);padding:var(--s-md)}
-.art img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:contain;border-radius:var(--r-md)}
-.art__cap{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-xs);margin-top:var(--s-xs);padding-top:var(--s-sm);
-border-top:1px solid var(--line)}
-.art__cap b{font-family:var(--f-d);font-size:var(--t-title)}
-.art__cap span{font-size:var(--t-sm);color:var(--l-muted)}
+.hero__lede{margin-top:var(--s-sm);max-width:40ch;color:var(--ink-2)}
+.hero__row{display:flex;flex-wrap:wrap;gap:var(--s-sm);margin-top:var(--s-md)}
 /* ---------- หลอดเดียวของทั้งหน้า ---------- */
-.gauge{margin-top:var(--s-lg)}
-.gauge__nums{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-xs) var(--s-lg)}
-.gauge__big{font-family:var(--f-d);font-weight:700;font-size:clamp(2.2rem,4vw,3rem);line-height:1;color:var(--brand-deep)}
-.gauge__of{font-size:var(--t-sm);color:var(--muted)}
-.gauge__of b{color:var(--ink)}
-.track{position:relative;height:22px;margin-top:var(--s-sm);border-radius:999px;background:var(--paper-3);overflow:hidden}
-.track__have{position:absolute;inset-block:0;inset-inline-start:0;background:var(--brand-deep);border-radius:999px}
+.gauge{margin-top:var(--s-sm)}
+.track{position:relative;height:34px;border-radius:999px;background:var(--paper-3);
+border:1px solid var(--line);overflow:hidden}
+.track__have{position:absolute;inset-block:0;inset-inline-start:0;background:var(--brand-deep);
+border-radius:999px;transform-origin:left center;animation:fillup 1.5s var(--ease) both}
+.track__have::after{content:"";position:absolute;inset-block:0;inset-inline-end:0;width:14px;
+background:var(--brand-ink);opacity:.14;animation:pulse 2.4s ease-in-out 1.5s infinite}
 .track__you{position:absolute;inset-block:0;background:var(--brand);transform-origin:left center;transform:scaleX(0);
 transition:transform var(--dur-l) var(--ease);border-start-end-radius:999px;border-end-end-radius:999px}
-.track__ticks{position:absolute;inset:0;pointer-events:none}
-.track__ticks span{position:absolute;top:0;bottom:0;width:1px;background:color-mix(in srgb,var(--paper) 70%,transparent)}
-.scale{display:flex;justify-content:space-between;margin-top:var(--s-xs);font-size:var(--t-xs);color:var(--muted);
-font-variant-numeric:tabular-nums}
+.track__pct{position:absolute;inset-block:0;display:flex;align-items:center;font-family:var(--f-d);font-weight:700;
+font-size:1.1rem;color:var(--brand-ink);animation:fadein .5s var(--ease) 1.1s both}
+.track__pct--out{color:var(--ink)}
+.track__goal{position:absolute;inset-block:0;inset-inline-end:var(--s-sm);display:flex;align-items:center;
+font-size:var(--t-xs);font-weight:600;color:var(--muted)}
+.gauge__under{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s-xs);margin-top:var(--s-xs);
+font-size:var(--t-sm);color:var(--muted)}
+.gauge__under b{color:var(--ink);font-family:var(--f-d)}
 /* ---------- ฉาก "เลือกยอดที่ไหว" ---------- */
 .give{display:grid;gap:var(--s-lg);margin-top:var(--s-lg);grid-template-columns:minmax(0,1fr)}
 @media (min-width:880px){.give{grid-template-columns:minmax(0,7fr) minmax(0,5fr);align-items:start}}
-.picks{display:flex;flex-wrap:wrap;gap:var(--s-xs)}
-.picks label{min-height:48px;display:inline-flex;align-items:center;padding:0 var(--s-md);background:var(--paper-2);
-border:1px solid var(--line);border-radius:999px;font:700 1rem/1 var(--f-b);cursor:pointer;
+.picks{display:flex;flex-wrap:wrap;gap:var(--s-xs);align-items:center}
+.picks label{min-height:52px;display:inline-flex;align-items:center;padding:0 var(--s-lg);background:var(--paper-2);
+border:1px solid var(--line);border-radius:999px;font:700 1.05rem/1 var(--f-b);cursor:pointer;
 transition:background-color var(--dur) var(--ease),border-color var(--dur) var(--ease),color var(--dur) var(--ease)}
 .picks label:hover{border-color:var(--ink)}
 :root:has(#a1:checked) .picks label[for="a1"],:root:has(#a2:checked) .picks label[for="a2"],
@@ -648,8 +697,8 @@ transition:background-color var(--dur) var(--ease),border-color var(--dur) var(-
 #a3:focus-visible ~ main .picks label[for="a3"],#a4:focus-visible ~ main .picks label[for="a4"]
 {outline:3px solid var(--brand-deep);outline-offset:2px}
 .own{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-xs);margin-top:var(--s-sm)}
-.own input{min-height:48px;width:150px;padding:0 var(--s-md);background:var(--paper-2);color:var(--ink);
-border:1px solid var(--line);border-radius:999px;font:700 1rem/1 var(--f-b);font-variant-numeric:tabular-nums}
+.own input{min-height:52px;width:150px;padding:0 var(--s-md);background:var(--paper-2);color:var(--ink);
+border:1px solid var(--line);border-radius:999px;font:700 1.05rem/1 var(--f-b);font-variant-numeric:tabular-nums}
 .own span{font-size:var(--t-sm);color:var(--muted)}
 .recv{background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh);
 padding:var(--s-md) var(--s-lg)}
@@ -665,33 +714,46 @@ padding:var(--s-md) var(--s-lg)}
 :root:has(#a3:checked) .swap .v3,:root:has(#a4:checked) .swap .v4{display:inline}
 body.own-on .swap > span{display:none!important}
 body.own-on .swap > .vLive{display:inline!important}
-/* ---------- บิล ---------- */
-.bill{width:100%;margin-top:var(--s-lg);border-collapse:collapse}
-.bill th,.bill td{padding:var(--s-sm) var(--s-xs);text-align:start;border-bottom:1px solid var(--line)}
-.bill thead th{font-size:var(--t-sm);font-weight:600;color:var(--muted)}
-.bill td:last-child,.bill th:last-child{text-align:end;white-space:nowrap}
-.bill tbody tr{transition:background-color var(--dur) var(--ease)}
-.bill tbody tr:hover{background:var(--paper-2)}
-.bill .num{font-size:var(--t-lg)}
-.bill .sum td{border-bottom:0;border-top:2px solid var(--ink);font-weight:700}
-.bill .sum .num{font-size:1.5rem;color:var(--brand-deep)}
-.when{font-size:var(--t-xs);color:var(--muted);font-weight:600}
+/* ---------- บิลแยกใบ (ใบเสร็จขอบฉีก) ---------- */
+.slips{display:grid;gap:var(--s-lg) var(--s-md);margin-top:var(--s-lg);
+grid-template-columns:repeat(auto-fit,minmax(min(100%,182px),1fr))}
+.slip{position:relative;padding:var(--s-md) var(--s-md) var(--s-lg);background:var(--paper-2);color:var(--ink);
+box-shadow:inset 0 0 0 1px var(--line),var(--sh);
+-webkit-mask-image:radial-gradient(5px 5px at 5px 0,transparent 4.5px,var(--mask-on) 5px),radial-gradient(5px 5px at 5px 100%,transparent 4.5px,var(--mask-on) 5px);
+mask-image:radial-gradient(5px 5px at 5px 0,transparent 4.5px,var(--mask-on) 5px),radial-gradient(5px 5px at 5px 100%,transparent 4.5px,var(--mask-on) 5px);
+-webkit-mask-size:10px 100%,10px 100%;mask-size:10px 100%,10px 100%;
+-webkit-mask-repeat:repeat-x,repeat-x;mask-repeat:repeat-x,repeat-x;
+-webkit-mask-position:0 0,0 100%;mask-position:0 0,0 100%;
+-webkit-mask-composite:source-in,source-over;mask-composite:intersect,add;
+transition:translate var(--dur) var(--ease),rotate var(--dur) var(--ease),box-shadow var(--dur) var(--ease)}
+.slip:nth-child(odd){rotate:-1.4deg}
+.slip:nth-child(even){rotate:1.1deg}
+.slip:hover{rotate:0deg;translate:0 -5px;box-shadow:inset 0 0 0 1px var(--ink),var(--sh-lift);z-index:2}
+.slip__k{font-size:var(--t-sm);font-weight:600;color:var(--muted);overflow-wrap:anywhere}
+.slip__v{display:block;margin-top:var(--s-xs);font-family:var(--f-d);font-weight:700;font-size:1.6rem;font-variant-numeric:tabular-nums}
+.slip__when{margin-top:var(--s-xs);font-size:var(--t-xs);color:var(--muted);font-weight:600}
+.slip__stamp{position:absolute;inset-inline-end:var(--s-sm);bottom:var(--s-xs);rotate:-8deg;
+padding:2px var(--s-xs);border:2px solid var(--brand);border-radius:4px;color:var(--brand-deep);font-size:.74rem;font-weight:700}
+.slip--total{background:var(--brand);color:var(--brand-ink);box-shadow:inset 0 0 0 1px var(--brand-deep),var(--sh-lift)}
+.slip--total .slip__k,.slip--total .slip__when{color:color-mix(in srgb,var(--brand-ink) 88%,transparent)}
+.slip--total .slip__stamp{border-color:var(--brand-ink);color:var(--brand-ink)}
 .chip{display:inline-block;padding:var(--s-xs) var(--s-sm);border-radius:999px;background:var(--brand-soft);
 color:var(--brand-deep);font-size:var(--t-xs);font-weight:700}
-/* ---------- ของตอบแทน ---------- */
-.tiers{display:grid;gap:var(--s-sm);margin-top:var(--s-lg);grid-template-columns:repeat(auto-fit,minmax(min(100%,196px),1fr))}
-.tier{background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r-md);padding:var(--s-md);
-transition:translate var(--dur) var(--ease),box-shadow var(--dur) var(--ease)}
-.tier:hover{translate:0 -3px;box-shadow:var(--sh-lift)}
+/* ---------- Cookie Tier Donator ---------- */
+.tiers{display:grid;gap:var(--s-sm);margin-top:var(--s-lg);grid-template-columns:repeat(auto-fit,minmax(min(100%,208px),1fr))}
+.tier{display:flex;flex-direction:column;background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r-md);
+padding:var(--s-md);transition:border-color var(--dur) var(--ease),background-color var(--dur) var(--ease)}
+.tier:hover{border-color:var(--brand);background:var(--brand-soft)}
 .tier--on{border-color:var(--brand)}
+.tier__art{width:86px;height:86px}
 .tier h3{margin-top:var(--s-xs);font-size:var(--t-title)}
 .tier .num{display:block;margin-top:2px;color:var(--brand-deep)}
-.tier ul{margin:var(--s-sm) 0 0;padding:0;list-style:none;font-size:var(--t-sm);color:var(--muted)}
-.tier li{padding-block:var(--s-xs)}
+.tier__gift{margin-top:var(--s-xs);padding-top:var(--s-xs);border-top:1px dashed var(--line);font-size:var(--t-sm);color:var(--ink-2)}
+.tier ul{margin:var(--s-xs) 0 0;padding:0;list-style:none;font-size:var(--t-sm);color:var(--muted)}
+.tier li{padding-block:2px}
 .tier li::before{content:"\\2013\\00a0";color:var(--brand)}
 .tier .here{margin-top:var(--s-xs)}
-.fine{margin-top:var(--s-lg);font-size:var(--t-sm);color:var(--muted);max-width:62ch}
-.ink{fill:none;stroke:var(--ink);stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.fine{margin-top:var(--s-md);font-size:var(--t-sm);color:var(--muted);max-width:62ch}
 /* ---------- ของที่เลือกได้ + ออเดอร์ + ข้อความ ---------- */
 .items{display:grid;gap:var(--s-sm);margin-top:var(--s-md);grid-template-columns:repeat(auto-fit,minmax(min(100%,216px),1fr))}
 .it{display:flex;flex-direction:column;gap:4px;background:var(--paper-2);border:1px solid var(--line);
@@ -715,8 +777,13 @@ background:var(--paper-2);font-size:var(--t-sm)}
 .msg--bad{border-color:var(--brand);color:var(--brand-deep)}
 .foot{padding-block:var(--s-lg) var(--s-2xl);border-top:1px solid var(--line);color:var(--muted);font-size:var(--t-sm)}
 .foot nav{display:flex;flex-wrap:wrap;gap:var(--s-md);margin-bottom:var(--s-xs)}
-@media (max-width:640px){.top nav a:not(.btn){display:none}.top__in{gap:var(--s-xs)}}
+@media (max-width:860px){.live__note{display:none}}
+@media (max-width:640px){.top nav a:not(.btn){display:none}.top__in{gap:var(--s-xs)}.live__mini{display:none}}
+/* เครื่องที่ตั้งลดการเคลื่อนไหว: ฉากค้างท่าตั้งต้น ฟ้ายังบอกช่วงได้ หลอดยังเต็มตามจริง */
 @media (prefers-reduced-motion:reduce){
 *,*::before,*::after{animation:none!important;transition-duration:1ms!important}
-.top{backdrop-filter:none}}
+.top{backdrop-filter:none}
+.track__have{transform:scaleX(1)}
+.track__pct{opacity:1}
+.steam,.steam-b{opacity:.7}}
 """
