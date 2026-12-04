@@ -8,6 +8,7 @@ GET  /api/me         ยอดคุกกี้ · แลกได้กี่�
 POST /api/checkout   แลกทั้งตะกร้า (ผ่านทุกชิ้นหรือไม่ได้สักชิ้น)
 POST /api/admin/item         เพิ่ม/แก้ของ (multipart + รูป) — คนแก้ร้านเท่านั้น
 POST /api/admin/item/delete  ลบของ — คนแก้ร้านเท่านั้น
+POST /api/admin/shop/clear   ล้างร้านทีเดียว (ซ่อนทุกชิ้น) / เปิดกลับ — คนแก้ร้านเท่านั้น
 POST /api/admin/page         ข้อความหน้าเว็บ — คนแก้ร้านเท่านั้น
 POST /api/admin/category     คำอธิบายหมวด — คนแก้ร้านเท่านั้น
 POST /api/admin/site         แก้หน้าเว็บ: โลโก้ ปุ่มลัด แบนเนอร์ โปรโมต รูปหมวด ของตกแต่ง สีธีม (multipart + รูป)
@@ -32,6 +33,7 @@ backend ต้องมี: login_enabled() client_id() client_secret redirect_u
                catalog() page_meta() item_map() admin_catalog() session_version(uid) end_sessions(uid)
                async oauth_user(code) async me(uid) async checkout(uid, data)
                async admin_save(uid, data, image, remove_image) async admin_delete(uid, data) async admin_page(uid, data)
+               shop_cleared() async admin_shop_clear(uid, data)
                donate_enabled() donate_catalog() donate_meta() donate_orders(uid)
                async donate_checkout/donate_pay/donate_check/donate_cancel(uid, data)
 หน้าตา (HTML/CSS/JS) อยู่ใน web_ui.py
@@ -184,7 +186,8 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         admin_items = backend.admin_catalog() if user and user.get("editor") else None
         meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
         page = render_page(backend.catalog(), meta, user=user, csrf=sess["c"] if user else "",
-                           login=backend.login_enabled(), notice=notice, nonce=nonce, admin_items=admin_items)
+                           login=backend.login_enabled(), notice=notice, nonce=nonce, admin_items=admin_items,
+                           cleared=backend.shop_cleared() if admin_items is not None else None)
         return html_page(page, nonce, drop)
 
     async def donate_page(request):
@@ -428,6 +431,15 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
             return no_store(web.json_response({"ok": False, "error": "bad request"}, status=400))
         return await run_admin(backend.admin_delete(int(sess["u"]), data))
 
+    async def admin_shop_clear(request):
+        sess, bad = guard(request)
+        if bad:
+            return bad
+        data = await read_json(request)
+        if data is None:
+            return no_store(web.json_response({"ok": False, "error": "bad request"}, status=400))
+        return await run_admin(backend.admin_shop_clear(int(sess["u"]), data))
+
     async def admin_page(request):
         sess, bad = guard(request)
         if bad:
@@ -503,6 +515,7 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     app.router.add_post("/api/checkout", api_checkout)
     app.router.add_post("/api/admin/item", admin_item)
     app.router.add_post("/api/admin/item/delete", admin_item_delete)
+    app.router.add_post("/api/admin/shop/clear", admin_shop_clear)
     app.router.add_post("/api/admin/page", admin_page)
     app.router.add_post("/api/admin/category", admin_category)
     app.router.add_post("/api/admin/site", admin_site)

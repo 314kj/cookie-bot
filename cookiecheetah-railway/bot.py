@@ -1322,6 +1322,56 @@ class Database:
         with self.conn:
             return self.conn.execute("DELETE FROM shop_items WHERE code=?", (code,)).rowcount > 0
 
+    HIDE_ALL_KEY = "shop:hidden_all"
+
+    def shop_hide_all(self, by: int = 0) -> int:
+        """ล้างร้านทีเดียว: ซ่อนของทุกชิ้นที่ยังโชว์อยู่ (ของไม่หาย ใบแลกเดิมไม่แตะ)
+        จำรหัสที่ซ่อนไว้ให้กดเปิดกลับได้ · คืนจำนวนที่ซ่อน
+        ร้านว่างอยู่แล้ว = คืน 0 และไม่ทับรายการที่จำไว้เดิม (กดซ้ำไม่ทำให้เปิดกลับไม่ได้)"""
+        with self.conn:
+            codes = [r[0] for r in self.conn.execute(
+                "SELECT code FROM shop_items WHERE active=1 ORDER BY sort, code")]
+            if not codes:
+                return 0
+            # ไม่แตะ updated_at: หน้าร้านใช้มันเรียง "มาใหม่" และเป็น ?v= ของรูป (ล้าง = ซ่อน ไม่ใช่แก้ของ)
+            self.conn.execute("UPDATE shop_items SET active=0 WHERE active=1")
+            was = self.shop_hidden_all()  # รอบก่อนที่ยังซ่อนอยู่ → รวมเข้าด้วยกัน ปุ่มเปิดกลับจะได้ไม่โกหก
+            codes = [c for c in (was["back"] if was else []) if c not in codes] + codes
+            self.conn.execute(  # set_setting เปิด transaction เอง → เขียนตรงเพื่อให้จบใน transaction เดียว
+                "INSERT INTO settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (self.HIDE_ALL_KEY, json.dumps({"codes": codes, "by": int(by or 0), "at": self._now()},
+                                               ensure_ascii=False)))
+            return len(codes)
+
+    def shop_hidden_all(self) -> Optional[dict]:
+        """รายการที่ "ล้างร้าน" ซ่อนไว้ครั้งล่าสุด หรือ None ถ้าไม่มีให้เปิดกลับ
+        back = รหัสที่ยังอยู่และยังซ่อนอยู่จริง (ชิ้นที่ถูกลบหรือเปิดเองไปแล้วไม่นับ)"""
+        try:
+            saved = json.loads(self.setting(self.HIDE_ALL_KEY) or "")
+        except (ValueError, TypeError):
+            return None
+        codes = [str(c) for c in (saved.get("codes") or [])] if isinstance(saved, dict) else []
+        if not codes:
+            return None
+        marks = ",".join("?" * len(codes))
+        back = [r[0] for r in self.conn.execute(
+            f"SELECT code FROM shop_items WHERE active=0 AND code IN ({marks}) ORDER BY sort, code", codes)]
+        if not back:  # ของที่ล้างไว้ถูกลบหรือเปิดเองไปหมดแล้ว → ไม่ต้องมีปุ่มเปิดกลับ
+            return None
+        return {"codes": codes, "back": back, "by": int(saved.get("by") or 0), "at": str(saved.get("at") or "")}
+
+    def shop_show_back(self, codes) -> int:
+        """เปิดของที่ล้างไปกลับมาโชว์ (เฉพาะชิ้นที่ยังอยู่และยังซ่อน) — คืนจำนวนที่เปิดกลับ"""
+        codes = [str(c) for c in (codes or [])]
+        if not codes:
+            return 0
+        marks = ",".join("?" * len(codes))
+        with self.conn:
+            n = self.conn.execute(f"UPDATE shop_items SET active=1 WHERE active=0 AND "
+                                  f"code IN ({marks})", codes).rowcount
+            self.conn.execute("DELETE FROM settings WHERE key=?", (self.HIDE_ALL_KEY,))
+            return n
+
     def redeemed_qty(self, discord_id, code) -> int:
         row = self.conn.execute("SELECT COALESCE(SUM(qty),0) FROM redemptions WHERE discord_id=? "
                                 "AND code=? COLLATE NOCASE AND status != 'refunded'", (discord_id, code)).fetchone()
@@ -6034,6 +6084,54 @@ class WebShop:
         await mod_log(bot.get_guild(cfg.guild_id),
                       f"🗑️ {member.mention} ลบของในร้านผ่านเว็บ `{item['code']}` {item['name']}")
         return 200, {"ok": True}
+
+    async def admin_shop_clear(self, uid: int, data: dict) -> tuple:
+        """ล้างร้านทีเดียว (ซ่อนทุกชิ้น ของยังอยู่) · action='undo' = เปิดกลับ
+        seen = จำนวนชิ้นที่หน้าเว็บเห็นตอนกด — ไม่ตรงกับของจริง = แท็บเก่า ให้รีเฟรชก่อน"""
+        member = await self._editor(uid)
+        if member is None:
+            return 403, {"ok": False, "error": "บัญชีนี้แก้ร้านไม่ได้"}
+        action = str(data.get("action") or "clear")
+        if action not in ("clear", "undo"):
+            return 400, {"ok": False, "error": "คำสั่งไม่ถูกต้อง รีเฟรชหน้าก่อนแล้วกดใหม่"}
+        if action == "undo":
+            saved = db.shop_hidden_all()
+            if not saved or not saved["back"]:
+                return 409, {"ok": False, "error": "ไม่มีรายการที่ล้างไว้ให้เปิดกลับแล้ว"}
+            n = db.shop_show_back(saved["back"])
+            await self._clear_log(member, f"↩️ {member.mention} เปิดของในร้านกลับ {n} ชิ้น (จากที่ล้างไว้)")
+            log.info("เว็บ: %s เปิดของในร้านกลับ %s ชิ้น", uid, n)
+            return 200, {"ok": True, "count": n, "undo": True}
+        live = len(db.shop_items())
+        try:
+            seen = int(str(data.get("seen")).strip())
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "รีเฟรชหน้าก่อนแล้วกดใหม่"}
+        if seen != live:
+            return 409, {"ok": False, "error": f"ของในร้านเพิ่งเปลี่ยน (ตอนนี้โชว์ {live} ชิ้น) รีเฟรชก่อนแล้วกดใหม่"}
+        if not live:
+            return 409, {"ok": False, "error": "ร้านว่างอยู่แล้ว ไม่มีอะไรให้ล้าง"}
+        n = db.shop_hide_all(uid)
+        await self._clear_log(member, f"🧹 {member.mention} ล้างร้านทีเดียวผ่านเว็บ — ซ่อน {n} ชิ้น "
+                                      f"(ของยังอยู่ กดเปิดกลับได้)")
+        log.info("เว็บ: %s ล้างร้าน ซ่อน %s ชิ้น", uid, n)
+        return 200, {"ok": True, "count": n}
+
+    @staticmethod
+    async def _clear_log(member, text: str) -> None:
+        """ล้างร้าน/เปิดกลับสำเร็จแล้วเสมอ — Discord ใช้ไม่ได้ก็ห้ามทำให้ปุ่มขึ้นว่าพัง"""
+        try:
+            await mod_log(bot.get_guild(cfg.guild_id), text)
+        except Exception:  # noqa: BLE001
+            log.exception("ล้างร้าน: ส่งข้อความเข้าห้อง log ไม่ได้")
+
+    @staticmethod
+    def shop_cleared() -> Optional[dict]:
+        """ข้อมูลปุ่ม "เปิดกลับ" ให้หน้าร้าน — None = ไม่มีรายการที่ล้างไว้"""
+        saved = db.shop_hidden_all()
+        if not saved or not saved["back"]:
+            return None
+        return {"count": len(saved["back"]), "at": saved["at"]}
 
     async def admin_category(self, uid: int, data: dict) -> tuple:
         """คำอธิบายหมวด: บรรทัดขึ้นต้น ! = กล่องเตือนสีชมพู · * = กล่องข้อมูลสีเขียว"""

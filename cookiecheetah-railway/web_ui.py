@@ -334,6 +334,24 @@ if(S.admin){
   clearTimeout(delTimer);delTimer=setTimeout(()=>{delArm=0;b.textContent='ลบของนี้';},4000);return;}
   try{const r=await post('/api/admin/item/delete',{code:form.elements.original.value});if(r.ok)return done();
    err.textContent=r.d.error||'ลบไม่สำเร็จ';}catch(x){err.textContent='เน็ตหลุด ลองใหม่อีกครั้ง';}});
+ // ---- ล้างร้านทีเดียว (ซ่อนทุกชิ้น ของยังอยู่) + เปิดกลับ
+ const cl=S.admin.clear||{live:0,back:0},cdlg=$('#clrDlg');
+ if(cdlg){const cform=$('#clrForm'),cmsg=$('#clrMsg'),cerr=$('#clrErr'),cgo=$('#clrGo');let cmode='clear';
+  const openClr=m=>{cmode=m;cerr.textContent='';cgo.disabled=false;
+   $('#clrTitle').textContent=m==='undo'?'เปิดของกลับ':'ล้างร้านทั้งหมด';
+   cgo.className=m==='undo'?'btn':'btn danger';
+   cgo.textContent=m==='undo'?'เปิดกลับ '+cl.back+' ชิ้น':'ล้างร้านทีเดียว';
+   cmsg.textContent=m==='undo'
+    ?'เปิดของที่ล้างไว้กลับมาโชว์ในร้าน '+cl.back+' ชิ้น'
+    :'ซ่อนของในร้านทั้งหมด '+cl.live+' ชิ้น — หน้าร้านจะว่าง แต่ของยังอยู่ในระบบ กดเปิดกลับได้ตลอด · ของที่คนแลกไปแล้วยังส่งต่อตามปกติ';
+   cdlg.showModal();};
+  $$('[data-shop-clear]').forEach(b=>b.addEventListener('click',()=>openClr(b.dataset.shopClear)));
+  cform.addEventListener('submit',async e=>{e.preventDefault();cerr.textContent='';
+   const was=cgo.textContent;cgo.disabled=true;cgo.textContent='กำลังทำ…';
+   try{const r=await post('/api/admin/shop/clear',cmode==='undo'?{action:'undo'}:{action:'clear',seen:cl.live});
+    if(r.ok)return done();cerr.textContent=r.d.error||'ทำไม่สำเร็จ';}
+   catch(x){cerr.textContent='เน็ตหลุด ลองใหม่อีกครั้ง';}
+   cgo.disabled=false;cgo.textContent=was;});}
  const pd=$('#pageDlg'),pf=$('#pageForm');
  $$('[data-page-edit]').forEach(b=>b.addEventListener('click',()=>{for(const k of['title','subtitle','notice'])pf.elements[k].value=S.page[k]||'';
   $('#pageErr').textContent='';pd.showModal();}));
@@ -689,11 +707,19 @@ def hero_html(slides: list, meta: dict, user, editor: bool, default_title: str, 
                attrs=" aria-label='แบนเนอร์'", inner="hbox")
 
 
-def edit_tools(page: str) -> str:
+def edit_tools(page: str, clear: dict = None) -> str:
     """แถบเครื่องมือตอนเปิดโหมดแก้ไข (แบบแถบงาน Win95)"""
+    # clear = {"live": จำนวนชิ้นที่โชว์อยู่, "back": จำนวนชิ้นที่ล้างไว้แล้วเปิดกลับได้}
     b = []
     if page == "shop":
         b.append(f"<button type='button' data-add-item>{px('plus', 12)}เพิ่มของ</button>")
+        live, back = int((clear or {}).get("live") or 0), int((clear or {}).get("back") or 0)
+        if live:
+            b.append(f"<button type='button' data-shop-clear='clear'>{px('archive', 12)}"
+                     f"ล้างร้านทั้งหมด ({live} ชิ้น)</button>")
+        if back:
+            b.append(f"<button type='button' data-shop-clear='undo'>{px('reload', 12)}"
+                     f"เปิดของกลับ ({back} ชิ้น)</button>")
         b.append(f"<button type='button' data-slot='hero:new'>{px('image', 12)}เพิ่มแบนเนอร์</button>")
     else:
         b.append(f"<button type='button' data-add-ditem>{px('plus', 12)}เพิ่มรายการ Donate</button>")
@@ -733,7 +759,8 @@ def head_html(title: str, nonce: str = "") -> str:
 
 def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: bool, main: str, rail: str,
           cats: list, state: dict, page_js: str, nonce: str, notice_html: str = "", cart_html: str = "",
-          dialogs: str = "", templates: str = "", extra_css: str = "", body_cls: str = "") -> str:
+          dialogs: str = "", templates: str = "", extra_css: str = "", body_cls: str = "",
+          clear: dict = None) -> str:
     """ทั้งหน้า: เลื่อม + ของตกแต่ง · แถบซ้าย · แถบบน · เนื้อหา + แถบขวา · ตะกร้า · dialog · script"""
     e = html.escape
     site = meta.get("site") or web_site.load("")
@@ -759,7 +786,7 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
         f"<div class='{content_cls}'><main class='main' id='main'>{main}</main>"
         + (f"<aside class='rail' aria-label='ข้อมูลเพิ่มเติม'>{rail}</aside>" if rail else "")
         + f"</div><footer>{e(meta.get('footer') or '')}</footer></div></div>"
-        f"{cart_html}{edit_tools(active) if editor else ''}{dialogs}"
+        f"{cart_html}{edit_tools(active, clear) if editor else ''}{dialogs}"
         f"<template id='ckTpl'>{cookie(20)}</template><template id='extTpl'>{px('external-link', 12)}</template>{templates}"
         f"<script type='application/json' id='state'>{json_for_html(state)}</script>"
         f"<script{script_attr}>{SHELL_JS}</script><script{script_attr}>{page_js}</script>"
@@ -844,7 +871,7 @@ def _card(i: dict, e, buy_default: str, editor: bool, adm_only: bool = False) ->
 
 
 def render_page(items: list, meta: dict, user: dict = None, csrf: str = "", login: bool = False,
-                notice: str = "", nonce: str = "", admin_items: list = None) -> str:
+                notice: str = "", nonce: str = "", admin_items: list = None, cleared: dict = None) -> str:
     """items: ของที่โชว์ (dict จาก web_item ใน bot.py) · user: ผลจาก backend.me() (None = ยังไม่ล็อกอิน)
     admin_items: ของทุกชิ้นพร้อมค่าดิบ — ส่งมาเฉพาะคนแก้ร้าน"""
     e = html.escape
@@ -1023,7 +1050,9 @@ def render_page(items: list, meta: dict, user: dict = None, csrf: str = "", logi
                        for i in items if (i.get("state") or "open") in ("open", "hot")},
              "user": user, "csrf": csrf, "cats": cats, "login": bool(login)}
     if editor:
-        state["admin"] = {"items": {i["code"]: i["raw"] for i in admin_items}}
+        clear = {"live": sum(1 for i in admin_items if i["raw"]["active"]),
+                 "back": int((cleared or {}).get("count") or 0)}
+        state["admin"] = {"items": {i["code"]: i["raw"] for i in admin_items}, "clear": clear}
         state["page"] = {"title": meta.get("title") if meta.get("title") != "Cookie Shop" else "",
                          "subtitle": meta.get("subtitle_raw") or "", "notice": meta.get("notice") or ""}
         cat_opts = "".join(f"<option value='{e(c['name'])}'>" for c in cats)
@@ -1063,9 +1092,17 @@ def render_page(items: list, meta: dict, user: dict = None, csrf: str = "", logi
             "placeholder='เช่น ของพิเศษก่อนอีเวนต์เสาร์นี้ 18:00 · ว่าง = ไม่โชว์'></textarea></label>"
             "<p class='err w' id='pageErr' role='alert'></p></div>"
             "<div class='acts'><button class='btn alt' type='button' data-close>ยกเลิก</button>"
-            "<button class='btn' type='submit'>บันทึก</button></div></form></dialog>")
+            "<button class='btn' type='submit'>บันทึก</button></div></form></dialog>"
+            "<dialog id='clrDlg' aria-labelledby='clrTitle'><form class='dlg' id='clrForm' method='dialog'>"
+            "<h3 id='clrTitle'>ล้างร้านทั้งหมด</h3>"
+            "<div class='idbody'><p id='clrMsg'></p>"
+            "<p class='err' id='clrErr' role='alert'></p></div>"
+            "<div class='acts'><button class='btn alt' type='button' data-close>ยกเลิก</button>"
+            "<button class='btn danger' id='clrGo' type='submit'>ล้างร้านทีเดียว</button>"
+            "</div></form></dialog>")
     extra = [user.get("reason") or "ตอนนี้ยังแลกของไม่ได้"] if user and not user.get("can_redeem") else []
     templates = "".join(f"<template id='cv-{c['tpl']}'>{cat_cover(c, True)}</template>" for c in cats)
     return shell(active="shop", title=title, user=user, meta=meta, login=login, editor=editor, main=main,
                  rail="".join(rail), cats=cats, state=state, page_js=JS, nonce=nonce,
-                 notice_html=notices(meta, notice, extra), cart_html=cart, dialogs=dialogs, templates=templates)
+                 notice_html=notices(meta, notice, extra), cart_html=cart, dialogs=dialogs, templates=templates,
+                 clear=state.get("admin", {}).get("clear") if editor else None)
