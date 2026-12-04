@@ -138,6 +138,8 @@ def bilingual(doc: str) -> str:
     return "".join(out)
 
 
-SWITCH = ("<form class='seg' aria-label='ภาษา'>"
-          "<input type='radio' name='ckLang' id='lg-th' checked><label for='lg-th'>ไทย</label>"
-          "<input type='radio' name='ckLang' id='lg-en'><label for='lg-en'>EN</label></form>")
+# ช่อง radio จริงอยู่หัว <body> (ดู web_ui.shell) ที่นี่เหลือแค่ป้ายที่กดแล้วไปติ๊กช่องนั้น
+SWITCH = ("<div class='seg' role='group' aria-label='ภาษา'>"
+          "<label for='lg-th'>ไทย</label><label for='lg-en'>EN</label></div>")
+SWITCH_INPUTS = ("<input class='vh' type='radio' name='ckLang' id='lg-th' checked>"
+                 "<input class='vh' type='radio' name='ckLang' id='lg-en'>")

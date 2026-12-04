@@ -11,6 +11,7 @@ import html
 
 import web_site
 from web_art import px
+from web_pixel import px_art
 from web_ui import notices, shell, win
 
 # ---------------------------------------------------------------- CSS
@@ -45,6 +46,39 @@ cursor:pointer;z-index:2}
 .gal__arrow:hover{translate:0 -2px}
 .gal__draft{display:inline-block;padding:2px 10px;border-radius:var(--r-pill);background:var(--card2);
 color:var(--teal2);font:700 11.5px/1.6 var(--f-body);box-shadow:inset 0 0 0 2px var(--line)}
+/* ---- ลูกเล่นพิกเซลรอบแถบซีซัน (Pie 4 ธ.ค.) ---- */
+.galpanel{overflow:hidden}
+/* กรอบในของหน้าต่างเป็นที่วางของตกแต่ง + เว้นพื้นล่างไว้ให้แมวนอน */
+.galpanel .wc{position:relative;padding-bottom:46px;
+background-image:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--line2) 55%,transparent) 1px,transparent 0);background-size:14px 14px}
+.galdeco{position:absolute;inset:0;pointer-events:none;z-index:0}
+.galpanel .gal{position:relative;z-index:1}
+.galdeco__plant,.galdeco__lamp{position:absolute;bottom:2px;width:34px;height:34px;opacity:.8}
+.galdeco__plant{left:16px;transform-origin:50% 100%;animation:galsway 5.2s ease-in-out infinite}
+.galdeco__lamp{left:58px;animation:galglow 4s ease-in-out infinite}
+.galdeco__plant svg,.galdeco__lamp svg{width:100%;height:100%;image-rendering:pixelated}
+@keyframes galsway{0%,100%{transform:rotate(-2.5deg)}50%{transform:rotate(2.5deg)}}
+@keyframes galglow{0%,100%{opacity:.55}50%{opacity:1}}
+.galdeco__cat{position:absolute;right:18px;bottom:4px;width:44px;height:44px;opacity:.95}
+.galdeco__catimg{width:100%;height:100%;image-rendering:pixelated;transform-origin:50% 100%;
+animation:galbreath 3.4s ease-in-out infinite}
+@keyframes galbreath{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.94)}}
+.galdeco__cat i{position:absolute;top:-6px;right:-4px;font:700 11px/1 var(--f-ui);color:var(--muted);
+opacity:0;animation:galzzz 3.4s ease-out infinite}
+.galdeco__cat i:nth-child(3){animation-delay:1.1s;font-size:13px}
+.galdeco__cat i:nth-child(4){animation-delay:2.2s;font-size:15px}
+@keyframes galzzz{0%{opacity:0;transform:translate(0,0) rotate(0)}
+25%{opacity:.85}100%{opacity:0;transform:translate(16px,-26px) rotate(14deg)}}
+.galdeco__spark{position:absolute;left:104px;bottom:14px;display:flex;gap:20px}
+.galdeco__spark svg{width:13px;height:13px;opacity:0;animation:galspark 4.2s ease-in-out infinite}
+.galdeco__spark svg:nth-child(2){animation-delay:1.4s}
+.galdeco__spark svg:nth-child(3){animation-delay:2.8s}
+@keyframes galspark{0%,70%,100%{opacity:0;transform:scale(.6)}
+80%{opacity:.8;transform:scale(1)}90%{opacity:.35;transform:scale(.85)}}
+@media (prefers-reduced-motion:reduce){
+.galdeco__catimg,.galdeco__cat i,.galdeco__spark svg,.galdeco__plant,.galdeco__lamp{animation:none}
+.galdeco__cat i,.galdeco__spark svg{opacity:.5}}
+@media (max-width:640px){.galdeco__cat{display:none}}
 """
 
 GCSS = STRIP_CSS + """
@@ -72,14 +106,26 @@ box-shadow:inset 0 0 0 2px var(--line);border:0}
 .heart.pop i{animation:heartpop .35s ease-out}
 @keyframes heartpop{0%{transform:scale(1)}45%{transform:scale(1.45)}100%{transform:scale(1)}}
 /* ---- จอดูรูปเต็ม ---- */
-#galDlg::backdrop{background:rgba(26,22,19,.72)}
-#galDlg{border:0;background:transparent;max-width:min(1100px,94vw);max-height:94vh;padding:0}
+#galDlg::backdrop{background:rgba(26,22,19,.82)}
+#galDlg{border:0;background:transparent;width:auto;max-width:96vw;max-height:96vh;padding:0;overflow:visible}
 .lb{display:grid;gap:10px;justify-items:center}
-.lb img,.lb video{max-width:min(1100px,94vw);max-height:76vh;width:auto;height:auto;border-radius:var(--r-card);
-box-shadow:var(--sh);background:var(--card2)}
+/* กล่องรูป: พอดีจอเป็นค่าเริ่มต้น · กดที่รูปสลับเป็นขนาดต้นฉบับ 1:1 แล้วเลื่อนดูได้ (Pie 4 ธ.ค.) */
+#lbBox{max-width:96vw;max-height:82vh;overflow:auto;border-radius:var(--r-card);
+display:grid;place-items:center;overscroll-behavior:contain}
+.lb img{max-width:96vw;max-height:82vh;width:auto;height:auto;border-radius:var(--r-card);
+box-shadow:var(--sh);background:var(--card2);cursor:zoom-in}
+/* ขนาดต้นฉบับ: ไม่ย่อ ไม่ขยาย พิกเซลคมเหมือนในเกม */
+#lbBox.full{place-items:start}
+#lbBox.full img{max-width:none;max-height:none;cursor:zoom-out;image-rendering:pixelated}
+/* คลิป: ต้องมีขนาดตั้งต้น ไม่งั้นเบราว์เซอร์วางกล่อง 300×150 จิ๋วก่อนอ่านไฟล์เสร็จ */
+.lb video{width:min(900px,94vw);max-width:94vw;max-height:82vh;height:auto;aspect-ratio:16/9;
+border-radius:var(--r-card);box-shadow:var(--sh);background:#000}
 .lb__bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;
 background:var(--card);border-radius:var(--r-pill);padding:7px 14px;box-shadow:var(--sh-sm);max-width:94vw}
 .lb__cap{color:var(--ink);font-size:14px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb__zoom{height:38px;padding:0 14px;border-radius:var(--r-pill);border:0;cursor:pointer;
+background:var(--card);color:var(--ink);font:600 13px var(--f-ui);box-shadow:inset 0 0 0 2px var(--outline)}
+.lb__zoom[hidden]{display:none}
 .lb__nav{width:38px;height:38px;border-radius:50%;border:0;cursor:pointer;background:var(--card);color:var(--ink);
 box-shadow:inset 0 0 0 2px var(--outline)}
 .lb__nav:hover{translate:0 -2px}
@@ -97,6 +143,16 @@ color:var(--muted)}
 
 
 # ---------------------------------------------------------------- แถบซีซันบนหน้าแรก
+
+# ลูกเล่นรอบแถบ (Pie 4 ธ.ค.: "ดูจืดๆ อยากให้มี pixel ขยับๆ") — ธงราว + แมวนอนกรน + ประกายไฟ
+DECO = ("<span class='galdeco' aria-hidden='true'>"
+        + "<span class='galdeco__plant'>" + px_art("px-plant") + "</span>"
+        + "<span class='galdeco__lamp'>" + px_art("px-lamp") + "</span>"
+        + "<span class='galdeco__cat'>" + px_art("px-cat", "galdeco__catimg")
+        + "<i>z</i><i>z</i><i>z</i></span>"
+        + "<span class='galdeco__spark'>" + px_art("px-spark") + px_art("px-spark")
+        + px_art("px-spark") + "</span></span>")
+
 
 def strip_html(albums: list, editor: bool = False) -> str:
     """แถบเลื่อนซ้าย-ขวาทีละซีซัน · การ์ดวนฉายรูปของอัลบั้มตัวเอง · '' = ยังไม่มีอัลบั้มให้โชว์"""
@@ -126,7 +182,7 @@ def strip_html(albums: list, editor: bool = False) -> str:
             f"<ul class='gal__row' id='galRow'>{''.join(cards)}</ul>"
             f"<button class='gal__arrow r' type='button' data-gal='1' aria-label='ซีซันถัดไป'>"
             f"{px('chevron-right', 24)}</button></div>")
-    return win("สมุดภาพซีซัน", body, "galpanel")
+    return win("สมุดภาพซีซัน", DECO + body, "galpanel")
 
 
 # ---------------------------------------------------------------- หน้าอัลบั้ม
@@ -220,13 +276,22 @@ const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const dlg=$('#galDlg');
 if(dlg&&S.album){
  const M=S.album.media||[];
- const box=$('#lbBox'),cap=$('#lbCap'),heart=$('#lbHeart');let at=0;
+ const box=$('#lbBox'),cap=$('#lbCap'),heart=$('#lbHeart'),zoom=$('#lbZoom');let at=0;
+ /* กดที่รูป (หรือปุ่ม) สลับ พอดีจอ <-> ขนาดต้นฉบับ · ปุ่มโผล่เฉพาะรูปที่ใหญ่กว่าจอ */
+ function fit(){box.classList.remove('full');if(zoom){zoom.hidden=true;zoom.textContent='ขนาดต้นฉบับ';}}
+ function tog(){const on=box.classList.toggle('full');if(zoom)zoom.textContent=on?'พอดีจอ':'ขนาดต้นฉบับ';}
+ if(zoom)zoom.addEventListener('click',tog);
  function paint(){
   const m=M[at];if(!m)return;
-  box.replaceChildren();
+  box.replaceChildren();fit();box.scrollTo(0,0);
+  /* ไม่ตั้ง autoplay: เบราว์เซอร์บล็อกคลิปที่มีเสียง แล้วค้างเป็นจอดำเหมือนโหลดไม่ขึ้น */
   if(m.kind==='video'){const v=document.createElement('video');v.src=m.url;v.controls=true;
-   v.autoplay=!calm;v.playsInline=true;box.append(v);}
-  else{const im=document.createElement('img');im.src=m.url;im.alt=m.caption||'';box.append(im);}
+   v.preload='metadata';v.playsInline=true;box.append(v);}
+  else{const im=document.createElement('img');im.src=m.url;im.alt=m.caption||'';
+   im.addEventListener('click',tog);
+   im.addEventListener('load',()=>{if(!zoom)return;
+    zoom.hidden=!(im.naturalWidth>im.clientWidth+2||im.naturalHeight>im.clientHeight+2);});
+   box.append(im);}
   cap.textContent=m.caption||'';
   if(heart){heart.dataset.heart=m.id;heart.setAttribute('aria-pressed',m.mine?'true':'false');
    $('i',heart).textContent=m.mine?'♥':'♡';$('b',heart).textContent=Number(m.hearts).toLocaleString('th-TH');}
@@ -305,6 +370,7 @@ LIGHTBOX = ("<dialog id='galDlg' aria-label='ดูภาพเต็ม'><div c
             "<div class='lb__bar'>"
             "<button class='lb__nav' type='button' data-lb='-1' aria-label='ภาพก่อนหน้า'>‹</button>"
             "<span class='lb__cap' id='lbCap'></span>"
+            "<button class='lb__zoom' type='button' id='lbZoom' hidden>ขนาดต้นฉบับ</button>"
             "__HEART__"
             "<button class='lb__nav' type='button' data-lb='1' aria-label='ภาพถัดไป'>›</button>"
             "<button class='lb__nav' type='button' id='lbClose' aria-label='ปิด'>×</button>"

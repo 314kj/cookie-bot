@@ -26,7 +26,6 @@ GET  /season         หน้าซีซัน: รายจ่ายของ
 POST /api/admin/season  ตั้งค่าซีซัน / รายจ่าย / เปิด-ปิดซีซัน / บันทึกคืนเงิน — คนแก้ร้านเท่านั้น
 GET  /api/season     ยอดซีซัน + รายจ่ายรายบรรทัด (สาธารณะ) + ขั้นของฉัน (เฉพาะคนล็อกอิน)
 GET  /donate         หน้า Donate (จ่ายบนเว็บ · บอทโพสต์สรุป/สถานะในห้อง Donate บน Discord ให้)
-                     ?classic=1 = หน้าเดิม (ตะกร้าหลายรายการ + แก้รายการ Donate) คนแก้ร้านเท่านั้น
 GET  /api/donate     ออเดอร์ Donate ของฉัน + รายการ
 POST /api/donate/checkout   สั่ง Donate ทั้งตะกร้า → ลิงก์จ่ายเงิน (nonce เดิม = ออเดอร์เดิม ไม่สร้างบิลซ้ำ)
 POST /api/donate/pay        ยืนยัน / จ่ายต่อ / สร้างบิลใหม่ ของออเดอร์ตัวเอง
@@ -65,7 +64,7 @@ from urllib.parse import urlencode
 
 from aiohttp import web
 
-from web_donate import render_donate, render_donate_classic
+from web_donate import render_donate, render_donate_items
 from web_gacha import render_hub, render_machine
 from web_gallery import STRIP_CSS, STRIP_JS, render_album, render_albums, strip_html
 from web_season import render_season
@@ -227,12 +226,21 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         admin_items = backend.donate_admin_catalog() if user and user.get("editor") else None
         args = dict(user=user, csrf=sess["c"] if user else "", login=backend.login_enabled(), notice=notice,
                     nonce=nonce, orders=orders, enabled=backend.donate_enabled(), admin_items=admin_items)
-        if admin_items is not None and request.query.get("classic"):
-            # หน้าเดิม — ยังเป็นที่เดียวที่แก้รายการ Donate ได้ (ย้ายให้ที่ T-215)
-            page = render_donate_classic(backend.donate_catalog(), backend.donate_meta(), **args)
-        else:
-            page = render_donate(backend.donate_catalog(), backend.donate_meta(), season=backend.season_public(),
-                                 me=backend.season_me(uid) if uid else None, **args)
+        page = render_donate(backend.donate_catalog(), backend.donate_meta(), season=backend.season_public(),
+                             me=backend.season_me(uid) if uid else None, **args)
+        return html_page(page, nonce, drop)
+
+    async def donate_items_page(request):
+        """หน้าจัดรายการ Donate ของคนแก้ร้าน (T-252 — แทน ?classic=1 ที่เลิกใช้แล้ว)"""
+        sess, user, notice, drop = await current_user(request)
+        if not user:
+            return redirect("/login?next=/donate" if backend.login_enabled() else "/")
+        if not user.get("editor"):
+            return redirect("/donate")
+        nonce = secrets.token_urlsafe(12)
+        page = render_donate_items(backend.donate_catalog(), backend.donate_meta(), user=user,
+                                   csrf=sess["c"], login=backend.login_enabled(), notice=notice,
+                                   nonce=nonce, admin_items=backend.donate_admin_catalog())
         return html_page(page, nonce, drop)
 
     async def season_page(request):
@@ -658,6 +666,7 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     app.router.add_post("/api/admin/season", admin_season)
     app.router.add_get("/api/season", api_season)
     app.router.add_get("/donate", donate_page)
+    app.router.add_get("/donate/items", donate_items_page)
     app.router.add_get("/api/donate", api_donate)
     for name in ("checkout", "pay", "check", "cancel"):
         app.router.add_post(f"/api/donate/{name}", donate_action(f"donate_{name}"))

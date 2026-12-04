@@ -45,6 +45,8 @@ PX = {
     "shopping-bag": ("M9 2h6v2H9V2zm6 4V4h2v2h4v16H3V6h4V4h2v2h6zm0 2H9v2H7V8H5v12h14V8h-2v2h-2V8z", "f"),
     "sliders": ("M17 4h2v10h-2V4zm0 12h-2v2h2v2h2v-2h2v-2h-4zm-4-6h-2v10h2V10zm-8 2H3v2h2v6h2v-6h2v-2H5zm8-8h-2v2H9v2h6V6h-2V4zM5 4h2v6H5V4z", "f"),
     "store": ("M4 3h16v2H4V3zm0 4h18v8h-2v6h-2v-6h-4v6H4v-6H2V7h2zm8 12v-4H6v4h6zm0-6h8V9H4v4h8z", "f"),
+    "sun": ("M10 2h4v2h-4zM4 4h2v2H4zm14 0h2v2h-2zM10 6h4v2h-4zM8 8h8v2H8zM2 10h2v4H2zm4 0h12v4H6zm14 0h2v4h-2zM8 14h8v2H8zm2 2h4v2h-4zM4 18h2v2H4zm14 0h2v2h-2zm-8 2h4v2h-4z", "f"),
+    "moon": ("M8 4h8v2H8zM6 6h8v2H6zm12 0h2v2h-2zM4 8h8v2H4zM4 10h6v2H4zm16 0h2v2h-2zM4 12h6v2H4zM4 14h8v2H4zm13 0h2v2h-2zM6 16h8v2H6zM8 18h8v2H8z", "f"),
     "sword": ("M16 0h8v2h-8zM14 2h2v2h-2zM22 2h2v2h-2zM12 4h2v2h-2zM20 4h2v2h-2zM10 6h2v2h-2zM18 6h2v2h-2zM8 8h2v2h-2zM16 8h2v2h-2zM2 10h2v2h-2zM6 10h2v2h-2zM14 10h2v2h-2zM4 12h2v2h-2zM12 12h2v2h-2zM4 14h4v2h-4zM10 14h2v2h-2zM2 16h2v2h-2zM8 16h2v2h-2zM0 18h2v2h-2zM6 18h2v2h-2zM10 18h2v2h-2zM0 20h2v2h-2zM4 20h2v2h-2zM10 20h2v2h-2zM2 22h2v2h-2z", "f"),
     "trash": ("M16 2v4h6v2h-2v14H4V8H2V6h6V2h8zm-2 2h-4v2h4V4zm0 4H6v12h12V8h-4zm-5 2h2v8H9v-8zm6 0h-2v8h2v-8z", "f"),
     "trophy": ("M16 3H6v2H2v10h6V5h8v10h6V5h-4V3h-2zm4 4v6h-2V7h2zM6 13H4V7h2v6zm12 2H6v2h12v-2zm-7 2h2v2h3v2H8v-2h3v-2z", "f"),

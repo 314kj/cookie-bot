@@ -15,6 +15,8 @@ CSS = """
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 .sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:-1px}
+/* ช่องซ่อนที่ลอยติดจอ: กดป้ายธีม/ภาษาแล้วหน้าไม่เด้งกลับบนสุด (Pie 4 ธ.ค.) */
+.vh{position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none}
 html{color-scheme:dark;scroll-padding-top:80px}
 body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.6 "IBM Plex Sans Thai","Chakra Petch",system-ui,sans-serif;
 background:radial-gradient(1100px 650px at 8% -8%,color-mix(in srgb,var(--glit) 26%,transparent),transparent 62%) fixed,
@@ -240,10 +242,13 @@ body.editing .ebtn{display:grid}
 .item h2{margin:0;font:700 17px/1.3 var(--f-ui)}
 .desc{margin:0;color:var(--muted);font-size:13.5px;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
 overflow:hidden}
-.meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:6px}
-.meta span{display:inline-flex;align-items:center;gap:4px;font-size:12px;background:var(--card2);padding:1px 8px 1px 6px;color:var(--muted);
-border:1px solid var(--line2)}
-.meta span svg.px{color:var(--teal)}
+/* ป้ายบนการ์ด (Pie 4 ธ.ค.): เม็ดกลมนุ่ม ไม่มีขอบเหลี่ยม ตัวโตขึ้นให้อ่านง่าย */
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:8px}
+.meta span{display:inline-flex;align-items:center;gap:5px;font:600 12.5px/1.5 var(--f-ui);
+background:var(--card2);padding:3px 11px 3px 9px;color:var(--ink);border:0;border-radius:999px;
+box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line2) 70%,transparent)}
+.meta span.gain{background:color-mix(in srgb,var(--teal) 16%,var(--card2));color:var(--ink)}
+.meta span svg.px{color:var(--teal);flex:none}
 .price{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 12px 14px;min-height:60px}
 .price b,.money{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .price b{font:34px/1 var(--f-px);font-weight:400;color:#fff;text-shadow:0 0 12px color-mix(in srgb,var(--teal) 55%,transparent)}
@@ -262,11 +267,14 @@ background:linear-gradient(180deg,#C2FFBC,#45E856 58%,#24CF3A);box-shadow:inset 
 .btn.pk{color:#26001d;background:linear-gradient(180deg,#FFC4FF,#F658EF 60%,#EB3EE3)}
 .btn.big{height:50px;padding:0 24px;font-size:18px}
 .btn.sm{height:34px;padding:0 14px;font-size:14px}
-.step{display:inline-flex;align-items:center;border-radius:999px;overflow:hidden;background:linear-gradient(180deg,#C2FFBC,#45E856 58%,#24CF3A);
-box-shadow:inset 0 2px 0 rgba(255,255,255,.5)}
-.step button{width:36px;height:36px;border:0;background:none;color:#08240c;font:26px/1 var(--f-px);cursor:pointer}
-.step button[disabled]{opacity:.35;cursor:not-allowed}
-.step output{min-width:30px;text-align:center;font:26px/36px var(--f-px);color:#08240c;background:rgba(255,255,255,.35);height:36px}
+/* ตัวนับจำนวน (Pie 4 ธ.ค.): สีตามธีมของเว็บ ไม่ใช่เขียวนีออน */
+.step{display:inline-flex;align-items:center;border-radius:999px;overflow:hidden;
+background:var(--card2);box-shadow:inset 0 0 0 2px var(--outline)}
+.step button{width:36px;height:36px;border:0;background:none;color:var(--ink);font:26px/1 var(--f-px);cursor:pointer}
+.step button:hover:not([disabled]){background:color-mix(in srgb,var(--teal) 24%,transparent)}
+.step button[disabled]{opacity:.3;cursor:not-allowed}
+.step output{min-width:34px;text-align:center;font:26px/36px var(--f-px);color:var(--ink);
+background:var(--teal);color:var(--on-teal);height:36px;font-variant-numeric:tabular-nums}
 .empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:40px 10px}
 .empty img{display:inline-block;margin-bottom:6px}
 .grid.list{grid-template-columns:1fr}
@@ -318,10 +326,13 @@ body.catmode .grid.list .pic{width:auto;border-right:0;border-bottom:3px solid #
 .bal .lab b{font:17px var(--f-px);color:var(--dim);font-weight:400}
 .bal .big{margin:6px 0 10px;font:64px/1 var(--f-px);display:flex;align-items:center;gap:12px;color:#fff;
 text-shadow:0 0 18px color-mix(in srgb,var(--teal) 60%,transparent)}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);border-top:2px dashed var(--line2);padding-top:10px}
-.stats div{display:flex;flex-direction:column}
-.stats span{font-size:12.5px;color:var(--muted)}
-.stats b{font:28px/1.1 var(--f-px);font-weight:400}
+/* บรรทัดสรุป (Pie 4 ธ.ค.): เป็นของรอง ตัวเล็กและจางกว่ายอดคุกกี้ เลขหลักเยอะก็ไม่ดันกรอบ */
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;
+border-top:2px dashed var(--line2);padding-top:10px}
+.stats div{display:flex;flex-direction:column;min-width:0}
+.stats span{font-size:11.5px;color:var(--dim);letter-spacing:.02em}
+.stats b{font:400 17px/1.25 var(--f-px);color:var(--muted);font-variant-numeric:tabular-nums;
+overflow-wrap:anywhere}
 .spin{display:flex;align-items:center;gap:10px;margin-top:12px;padding:8px 12px;background:#000;border:2px solid var(--line2);font-size:14px}
 .spin svg.px{color:var(--gold)}
 .spin span{flex:1}
@@ -404,9 +415,10 @@ box-shadow:inset 0 2px 0 #fff;overflow-x:auto}
 body.editing .etools{display:flex}
 .etools b{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;font:21px/1 var(--f-px);font-weight:400;color:#fff;
 white-space:nowrap;background:linear-gradient(90deg,var(--teal),var(--wt2));border:2px solid #000}
-.etools button{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:0;background:var(--chrome);color:#000;
+.etools button,.etools .ebtn-link{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:0;background:var(--chrome);color:#000;
 cursor:pointer;font:700 13.5px var(--f-ui);white-space:nowrap;box-shadow:inset -2px -2px 0 var(--chrome-d),inset 2px 2px 0 #fff}
-.etools button:active{box-shadow:inset 2px 2px 0 var(--chrome-d),inset -2px -2px 0 #fff}
+.etools .ebtn-link{text-decoration:none}
+.etools button:active,.etools .ebtn-link:active{box-shadow:inset 2px 2px 0 var(--chrome-d),inset -2px -2px 0 #fff}
 body.editing{padding-bottom:56px}
 body.editing .bar{bottom:66px}
 dialog{width:min(660px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;border:3px solid var(--chrome);border-radius:0;
@@ -561,24 +573,51 @@ text-transform:none;color:var(--muted)}
 .etools{border-radius:var(--r-pill);box-shadow:var(--sh-sm)}
 footer{color:var(--muted);font-family:var(--f-body)}
 /* ===== โหมดมืด (ผู้เล่นกดเองบนแถบบน) ชนะ preset ด้วย specificity ===== */
-:root:has(#th-dark:checked){--page:#241A13;--bg:#241A13;--panel:#2F2219;--card:#2F2219;--card2:#3C2C20;
---line:#513C29;--line2:#634C35;--outline:#0E0907;--ink:#F7EDE0;--muted:#A8927C;--dim:#8E7A66;
---teal:#FF7A3D;--teal2:#FFA66F;--teal-d:#C2531F;--on-teal:#241A13;--pink:#8FB6C1;--gold:#FFA66F;--bad:#D97467;
---chrome:#3C2C20;--chrome-d:#241A13;--paper:#2F2219;--paper-dot:#3C2C20;--wt2:#FF7A3D;--glit:transparent}
+/* ถ่างชั้นให้ห่างขึ้น (พื้นหลังเข้มลง แผงสว่างขึ้น) + เส้นขอบชัดขึ้น ตาจะแยกชั้นออก */
+:root:has(#th-dark:checked){--page:#17100C;--bg:#17100C;--panel:#2B2019;--card:#33261D;--card2:#41301F;
+--line:#5E4731;--line2:#7E6042;--outline:#0B0705;--ink:#F9F0E4;--muted:#C2AB92;--dim:#AC947B;
+--teal:#FF7A3D;--teal2:#FFB380;--teal-d:#C2531F;--on-teal:#1A1209;--pink:#7FB3C4;--gold:#FFC46B;--bad:#E07F70;
+--chrome:#3E2E22;--chrome-d:#1D140F;--paper:#33261D;--paper-dot:#41301F;--wt2:#FF7A3D;--glit:transparent}
+/* แสงสองโทนบนพื้นหลัง + ผิวเม็ดบางๆ ให้หน้าไม่เป็นปื้นน้ำตาลแผ่นเดียว */
+:root:has(#th-dark:checked) body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+background:radial-gradient(70vw 55vh at 8% -6%,rgba(255,122,61,.14),transparent 62%),
+radial-gradient(60vw 50vh at 102% 104%,rgba(127,179,196,.12),transparent 60%),
+linear-gradient(176deg,#1C1410 0%,#17100C 58%,#120C09 100%)}
+:root:has(#th-dark:checked) body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+opacity:.5;background-image:radial-gradient(circle at 1px 1px,rgba(255,228,196,.055) 1px,transparent 0);
+background-size:3px 3px}
+/* ขอบบนของแผงมีแสงจับนิดนึง เหมือนไฟส่องจากข้างบน */
+:root:has(#th-dark:checked) .win,:root:has(#th-dark:checked) .card,
+:root:has(#th-dark:checked) .cat,:root:has(#th-dark:checked) .qtile{
+box-shadow:inset 0 1px 0 rgba(255,222,190,.09),var(--sh)}
+/* ของรองใช้ฟ้าหม่นแทนส้ม จะได้ไม่ส้มทั้งหน้า */
+:root:has(#th-dark:checked) .meta span svg.px{color:var(--pink)}
+:root:has(#th-dark:checked) .stats b{color:var(--pink)}
 :root:has(#th-dark:checked) html,html:has(#th-dark:checked){color-scheme:dark}
 /* ===== สลับไทย / อังกฤษ (CSS ล้วน ปิด JS แล้วยังอ่านไทยได้) ===== */
 .en{display:none}
 :root:has(#lg-en:checked) .th{display:none}
 :root:has(#lg-en:checked) .en{display:inline}
 /* ===== แถบสลับธีม/ภาษา บนแถบบน ===== */
-.seg{display:inline-flex;gap:0;flex-shrink:0}
+/* ไม่มีกรอบสี่เหลี่ยมรอบปุ่ม (Pie 4 ธ.ค.) — ตัวที่เลือกอยู่คือตัวที่สว่าง ตัวที่ไม่ได้เลือกจาง */
+.seg{display:inline-flex;gap:2px;flex-shrink:0;align-items:center;background:none;border:0}
 .seg input{position:absolute;opacity:0;pointer-events:none}
-.seg label{cursor:pointer;padding:6px 12px;font:700 12px/1.4 var(--f-body);background:var(--card);color:var(--muted);
-box-shadow:inset 0 0 0 2px var(--outline)}
-.seg label:first-of-type{border-radius:var(--r-pill) 0 0 var(--r-pill)}
-.seg label:last-of-type{border-radius:0 var(--r-pill) var(--r-pill) 0}
-.seg input:checked+label{background:var(--teal);color:var(--on-teal)}
-.seg input:focus-visible+label{outline:3px solid var(--teal2);outline-offset:2px}
+.seg label{cursor:pointer;padding:5px 9px;border-radius:var(--r-pill);font:700 12px/1.4 var(--f-body);
+color:var(--muted);opacity:.5;transition:opacity .14s,color .14s,background .14s}
+.seg label:hover{opacity:.85}
+:root:has(#th-light:checked) .seg label[for=th-light],
+:root:has(#th-dark:checked) .seg label[for=th-dark],
+:root:has(#lg-th:checked) .seg label[for=lg-th],
+:root:has(#lg-en:checked) .seg label[for=lg-en]{opacity:1;color:var(--teal);background:color-mix(in srgb,var(--teal) 15%,transparent)}
+#th-light:focus-visible~.frame .seg label[for=th-light],
+#th-dark:focus-visible~.frame .seg label[for=th-dark],
+#lg-th:focus-visible~.frame .seg label[for=lg-th],
+#lg-en:focus-visible~.frame .seg label[for=lg-en]{outline:3px solid var(--teal2);outline-offset:2px}
+/* ปุ่มธีม: พระอาทิตย์/พระจันทร์ แทนคำว่า สว่าง/มืด */
+.seg--icon label{padding:5px 7px;display:grid;place-items:center}
+.seg--icon svg.px{width:20px;height:20px}
+:root:has(#th-light:checked) .seg--icon label[for=th-light]{color:var(--gold)}
+:root:has(#th-dark:checked) .seg--icon label[for=th-dark]{color:#FFD79A}
 /* ===== ของตกแต่งพิกเซล ===== */
 .px-art{display:block;width:100%;height:auto;image-rendering:pixelated}
 .strip{display:block;width:100%;height:auto;image-rendering:pixelated;margin:0}
@@ -668,10 +707,10 @@ DAY_CSS = """
 --l-sh:0 1px 2px rgba(26,22,19,.05),0 10px 28px -14px rgba(26,22,19,.22);
 --l-sh-lift:0 2px 4px rgba(26,22,19,.06),0 22px 46px -18px rgba(26,22,19,.32);
 /* โหมดมืด */
---d-paper:#241A13;--d-paper-2:#2F2219;--d-paper-3:#3C2C20;--d-line:#513C29;
+--d-paper:#17100C;--d-paper-2:#2B2019;--d-paper-3:#3C2C20;--d-line:#5E4731;
 --d-ink:#F7F1E8;--d-ink-2:#DBCBB8;--d-muted:#A8927C;
 --d-brand:#FF7A3D;--d-brand-ink:#241A13;--d-brand-deep:#FFA66F;--d-brand-soft:#4A2614;
---d-wall-a:#2A1E16;--d-wall-b:#1A120D;
+--d-wall-a:#2E211A;--d-wall-b:#15100C;
 --d-sh:0 1px 2px rgba(0,0,0,.4),0 10px 28px -14px rgba(0,0,0,.7);
 --d-sh-lift:0 2px 4px rgba(0,0,0,.45),0 22px 46px -18px rgba(0,0,0,.8);
 /* ชุดที่ทำงานอยู่ (ค่าเริ่มต้น = สว่าง) */
@@ -732,8 +771,9 @@ p{margin:0;text-wrap:pretty}
 svg{display:block}
 a{color:var(--brand-deep)}
 :focus-visible{outline:3px solid var(--brand-deep);outline-offset:2px;transition:none}
-.vh{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:-1px}
+/* ช่องซ่อนที่ลอยติดจอ: กดป้ายธีม/ภาษาแล้วหน้าไม่เด้งกลับบนสุด (Pie 4 ธ.ค.) */
+.vh{position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none}
 .wrap{width:100%;max-width:var(--container);margin-inline:auto;padding-inline:var(--gutter)}
 .num{font-family:var(--f-d);font-weight:700;font-variant-numeric:tabular-nums}
 .lbl{font-size:var(--t-sm);font-weight:600;color:var(--muted)}
@@ -852,10 +892,25 @@ transition:background-color var(--dur) var(--ease),border-color var(--dur) var(-
 #a1:focus-visible ~ main .picks label[for="a1"],#a2:focus-visible ~ main .picks label[for="a2"],
 #a3:focus-visible ~ main .picks label[for="a3"],#a4:focus-visible ~ main .picks label[for="a4"]
 {outline:3px solid var(--brand-deep);outline-offset:2px}
-.own{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-xs);margin-top:var(--s-sm)}
-.own input{min-height:52px;width:150px;padding:0 var(--s-md);background:var(--paper-2);color:var(--ink);
+/* ช่องกรอกยอดเอง (Pie 4 ธ.ค.): ต้องเห็นชัดที่สุดในหน้า — กว้างเต็ม สูง ตัวเลขใหญ่ มีกรอบเรือง */
+.own{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--s-sm);
+margin-top:var(--s-md);padding:var(--s-sm) var(--s-md);border-radius:var(--r-lg);
+background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 16%,var(--paper-2)),var(--paper-2));
+box-shadow:0 0 0 2px var(--brand),var(--sh)}
+.own .lbl{color:var(--brand-deep);font-weight:700;font-size:var(--t-sm)}
+.own::before{content:"฿";font:700 clamp(1.6rem,2vw,2.1rem)/1 var(--f-d);color:var(--brand-deep);
+grid-column:1;grid-row:2;justify-self:end}
+.own .lbl{grid-column:1/-1;grid-row:1}
+.own input{grid-column:2;grid-row:2;min-height:64px;width:100%;padding:0 var(--s-md);
+font:700 clamp(1.7rem,2.4vw,2.3rem)/1 var(--f-d);font-variant-numeric:tabular-nums;
+background:var(--paper);color:var(--ink);
 border:1px solid var(--line);border-radius:999px;font:700 1.05rem/1 var(--f-b);font-variant-numeric:tabular-nums}
-.own span{font-size:var(--t-sm);color:var(--muted)}
+.own>span{grid-column:3;grid-row:2;font-size:var(--t-lg);font-weight:700;color:var(--muted)}
+.own input:focus-visible{outline:3px solid var(--brand-deep);outline-offset:2px}
+.own input::placeholder{color:var(--muted);opacity:.55}
+/* ซ่อนลูกศรขึ้นลงของช่องตัวเลข ให้ดูเป็นช่องกรอกยอดล้วน */
+.own input::-webkit-outer-spin-button,.own input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.own input[type=number]{-moz-appearance:textfield}
 .recv{background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh);
 padding:var(--s-md) var(--s-lg)}
 .recv dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s-xs) var(--s-md);margin:0;font-size:var(--t-sm)}
@@ -897,13 +952,53 @@ padding:2px var(--s-xs);border:2px solid var(--brand);border-radius:4px;color:va
 color:var(--brand-deep);font-size:var(--t-xs);font-weight:700}
 /* ---------- Cookie Tier Donator ---------- */
 .tiers{display:grid;gap:var(--s-sm);margin-top:var(--s-lg);grid-template-columns:repeat(auto-fit,minmax(min(100%,208px),1fr))}
-.tier{display:flex;flex-direction:column;background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r-md);
+/* ขั้นสมาชิก (Pie 4 ธ.ค.): ชานม / กาแฟ / มัทฉะ / เหล้า มีสีของตัวเอง และมีลูกเล่นของเครื่องดื่มตอนเมาส์ชี้ */
+.tier--1{--tc:#C9A77C;--tc2:#F3E3CE}
+.tier--2{--tc:#8A5A33;--tc2:#E8D3BC}
+.tier--3{--tc:#6E9A4E;--tc2:#DCEBCB}
+.tier--4{--tc:#C98A2E;--tc2:#F6E2BC}
+:root:has(#m-dark:checked) .tier--1{--tc:#E0BE92;--tc2:#4A3A2A}
+:root:has(#m-dark:checked) .tier--2{--tc:#C98B58;--tc2:#412C1D}
+:root:has(#m-dark:checked) .tier--3{--tc:#9CC878;--tc2:#2E3B23}
+:root:has(#m-dark:checked) .tier--4{--tc:#EBB65C;--tc2:#46341A}
+@media (prefers-color-scheme:dark){
+:root:has(#m-auto:checked) .tier--1{--tc:#E0BE92;--tc2:#4A3A2A}
+:root:has(#m-auto:checked) .tier--2{--tc:#C98B58;--tc2:#412C1D}
+:root:has(#m-auto:checked) .tier--3{--tc:#9CC878;--tc2:#2E3B23}
+:root:has(#m-auto:checked) .tier--4{--tc:#EBB65C;--tc2:#46341A}}
+.tier{position:relative;overflow:hidden;isolation:isolate;
+transition:transform var(--dur) var(--ease),box-shadow var(--dur) var(--ease);
+display:flex;flex-direction:column;
+background:linear-gradient(180deg,color-mix(in srgb,var(--tc2) 62%,var(--paper-2)) 0%,var(--paper-2) 58%);
+border:1px solid var(--line);border-top:4px solid var(--tc);border-radius:var(--r-md);
 padding:var(--s-md);transition:border-color var(--dur) var(--ease),background-color var(--dur) var(--ease)}
 .tier:hover{border-color:var(--brand);background:var(--brand-soft)}
 .tier--on{border-color:var(--brand)}
 .tier__art{width:86px;height:86px}
 .tier h3{margin-top:var(--s-xs);font-size:var(--t-title)}
-.tier .num{display:block;margin-top:2px;color:var(--brand-deep)}
+.tier .num{display:block;margin-top:2px;color:var(--tc)}
+.tier:hover{transform:translateY(-4px);box-shadow:var(--sh-lift)}
+.tier li::marker{color:var(--tc)}
+/* ลูกเล่นของเครื่องดื่ม: ฟองไข่มุกลอย (ชานม) · ไอร้อน (กาแฟ/มัทฉะ) · ฟองซ่า (เหล้า) */
+.tier__fx{position:absolute;inset:0;pointer-events:none;z-index:-1;opacity:0;
+transition:opacity var(--dur) var(--ease)}
+.tier:hover .tier__fx,.tier:focus-within .tier__fx{opacity:1}
+.tier__fx i{position:absolute;bottom:-14px;border-radius:50%;background:var(--tc);opacity:.55}
+.tier__fx i:nth-child(1){left:18%;width:10px;height:10px}
+.tier__fx i:nth-child(2){left:48%;width:7px;height:7px}
+.tier__fx i:nth-child(3){left:76%;width:12px;height:12px}
+.tier:hover .tier__fx i{animation:tfx 2.6s linear infinite}
+.tier:hover .tier__fx i:nth-child(2){animation-duration:3.3s;animation-delay:.5s}
+.tier:hover .tier__fx i:nth-child(3){animation-duration:2.1s;animation-delay:.9s}
+@keyframes tfx{0%{transform:translateY(0) scale(.7);opacity:0}
+18%{opacity:.6}82%{opacity:.35}100%{transform:translateY(-230px) scale(1.15);opacity:0}}
+/* กาแฟกับมัทฉะเป็นไอร้อน: ยาวรี เบลอ ส่ายซ้ายขวา */
+.tier--2 .tier__fx i,.tier--3 .tier__fx i{border-radius:60% 60% 50% 50%;filter:blur(2px);opacity:.4;
+width:14px!important;height:26px!important}
+.tier--2:hover .tier__fx i,.tier--3:hover .tier__fx i{animation-name:tfx-steam}
+@keyframes tfx-steam{0%{transform:translateY(0) scaleY(.6);opacity:0}
+20%{opacity:.45}60%{transform:translateY(-130px) translateX(10px) scaleY(1.1)}
+100%{transform:translateY(-240px) translateX(-6px) scaleY(1.3);opacity:0}}
 .tier__gift{margin-top:var(--s-xs);padding-top:var(--s-xs);border-top:1px dashed var(--line);font-size:var(--t-sm);color:var(--ink-2)}
 .tier ul{margin:var(--s-xs) 0 0;padding:0;list-style:none;font-size:var(--t-sm);color:var(--muted)}
 .tier li{padding-block:2px}
@@ -979,6 +1074,9 @@ background:var(--paper-2);font-size:var(--t-sm)}
 color:var(--muted);box-shadow:inset 0 0 0 2px var(--line)}
 .seg label:first-of-type{border-radius:999px 0 0 999px}
 .seg label:last-of-type{border-radius:0 999px 999px 0}
-.seg input:checked+label{background:var(--brand);color:var(--brand-ink)}
-.seg input:focus-visible+label{outline:3px solid var(--brand-deep);outline-offset:2px}
+/* ช่อง radio อยู่หัว body แล้ว ไม่ได้ติดกับป้าย -> เช็คจาก :root แทน (T-252) */
+:root:has(#lg-th:checked) .seg label[for=lg-th],
+:root:has(#lg-en:checked) .seg label[for=lg-en]{background:var(--brand);color:var(--brand-ink)}
+#lg-th:focus-visible~.top .seg label[for=lg-th],
+#lg-en:focus-visible~.top .seg label[for=lg-en]{outline:3px solid var(--brand-deep);outline-offset:2px}
 """

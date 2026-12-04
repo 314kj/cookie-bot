@@ -114,7 +114,9 @@ padding:6px 0;border-bottom:2px dashed var(--line)}
 .ghist time{color:var(--muted);font-size:12.5px}
 /* กล่องหมุน */
 #gDlg::backdrop,#gAsk::backdrop{background:rgba(26,22,19,.55)}
-.gdlg{display:grid;gap:14px;text-align:center;min-width:min(520px,86vw)}
+/* เว้นขอบในกล่อง ไม่งั้นการ์ดของที่สุ่มได้ชนขอบจอ (Pie 4 ธ.ค.) */
+.gdlg{display:grid;gap:14px;text-align:center;min-width:0;width:min(520px,100%);padding:0 18px 18px}
+.gdlg>h3{margin:0 -18px}
 .gstage{position:relative;display:grid;place-items:center;padding:8px 0 0;min-height:150px}
 .gstage .gcase{max-width:160px}
 .gspin .gstage .gcolour{animation:gshake .5s ease-in-out infinite}
@@ -129,8 +131,10 @@ opacity:0;pointer-events:none}
 .gpop .gflash{animation:gflash .9s ease-out both}
 @keyframes gflash{0%{opacity:0;transform:scale(.4)}45%{opacity:.85;transform:scale(1.1)}
 100%{opacity:0;transform:scale(1.5)}}
-.gres{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;margin:0;padding:0;
-list-style:none;text-align:left;max-height:46vh;overflow:auto}
+.gres{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0;padding:2px;
+list-style:none;text-align:left;max-height:46vh;overflow-y:auto;overflow-x:hidden;min-width:0}
+.gres li{min-width:0}
+.gres li b,.gres li small{overflow-wrap:anywhere}
 .gres li{display:grid;gap:2px;padding:10px 12px;border-radius:14px;background:var(--card2);
 box-shadow:inset 0 0 0 2px var(--line);font-size:13.5px;animation:gpop .3s ease-out both}
 @keyframes gpop{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:scale(1)}}

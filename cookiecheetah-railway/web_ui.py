@@ -61,6 +61,21 @@ def win(title: str, body: str, cls: str = "", tag: str = "section", attrs: str =
             f"<div class='{inner}'>{body}</div></{tag}>")
 
 
+RESTORE_JS = r"""
+(()=>{try{
+ const g=k=>{try{return localStorage.getItem(k);}catch(e){return null;}};
+ const t=g('cc-theme'),l=g('cc-lang');
+ const on=id=>{const el=document.getElementById(id);if(el)el.checked=true;};
+ if(t==='dark')on('th-dark');else if(t==='light')on('th-light');
+ else if(window.matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches)on('th-dark');
+ if(l==='en')on('lg-en');else if(l==='th')on('lg-th');
+ const save=(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
+ addEventListener('change',e=>{const i=e.target;if(!i||i.type!=='radio')return;
+  if(i.name==='ckTheme')save('cc-theme',i.id==='th-dark'?'dark':'light');
+  else if(i.name==='ckLang')save('cc-lang',i.id==='lg-en'?'en':'th');},true);
+}catch(e){}})();
+"""
+
 SHELL_JS = r"""
 (()=>{
 const $=(s,el=document)=>el.querySelector(s);const $$=(s,el=document)=>[...el.querySelectorAll(s)];
@@ -628,11 +643,10 @@ def topbar(user, meta: dict, login: bool, active: str, editor: bool = False, car
                      f"href='/gacha'>{px('gift', 24)}<span>ตู้คุกกี้</span></a>")
     parts.append("<span class='tsp'></span>")
     parts.append(
-        "<form class='seg' aria-label='ธีม'>"
-        "<input type='radio' name='ckTheme' id='th-light' checked><label for='th-light'>"
-        "สว่าง</label>"
-        "<input type='radio' name='ckTheme' id='th-dark'><label for='th-dark'>"
-        "มืด</label></form>" + web_i18n.SWITCH)
+        "<div class='seg seg--icon' role='group' aria-label='ธีม'>"
+        f"<label for='th-light' title='โหมดสว่าง'>{px('sun', 24)}<span class='sr'>สว่าง</span></label>"
+        f"<label for='th-dark' title='โหมดมืด'>{px('moon', 24)}<span class='sr'>มืด</span></label>"
+        "</div>" + web_i18n.SWITCH)
     if editor:
         parts.append(f"<button class='round' id='editToggle' type='button' aria-pressed='false' title='โหมดแก้ไขหน้าเว็บ' "
                      f"aria-label='โหมดแก้ไขหน้าเว็บ'>{px('edit', 24)}</button>")
@@ -743,7 +757,7 @@ def edit_tools(page: str, clear: dict = None) -> str:
                      f"เปิดของกลับ ({back} ชิ้น)</button>")
         b.append(f"<button type='button' data-slot='hero:new'>{px('image', 12)}เพิ่มแบนเนอร์</button>")
     else:
-        b.append(f"<button type='button' data-add-ditem>{px('plus', 12)}เพิ่มรายการ Donate</button>")
+        b.append(f"<a class='ebtn-link' href='/donate/items'>{px('plus', 12)}จัดรายการ Donate</a>")
         b.append(f"<button type='button' data-slot='donate'>{px('image', 12)}หัวหน้า Donate / เรต</button>")
     b.append(f"<button type='button' data-slot='promos:new'>{px('plus', 12)}การ์ดโปรโมต</button>")
     if page == "shop":
@@ -801,7 +815,14 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
     doc = (
         head_html(title, nonce)
         + f"<style>{CSS}{extra_css}{web_site.theme_css(site['theme'])}</style></head>"
-        f"<body class='{e(body_cls)}'>{deco_html}<div class='frame'>"
+        # ช่องเลือกธีม/ภาษาอยู่ตรงนี้ (ลอยติดจอ) จะได้ไม่เด้งหน้ากลับบนสุดตอนกดป้ายที่อยู่ข้างล่าง
+        # และ RESTORE_JS อ่านค่าที่จำไว้ก่อนหน้าจะวาด — เปลี่ยนธีมหน้าหนึ่งแล้วหน้าอื่นตามไปด้วย
+        + f"<body class='{e(body_cls)}'>"
+        + "<input class='vh' type='radio' name='ckTheme' id='th-light' checked>"
+          "<input class='vh' type='radio' name='ckTheme' id='th-dark'>"
+        + web_i18n.SWITCH_INPUTS
+        + f"<script{script_attr}>{RESTORE_JS}</script>"
+        + f"{deco_html}<div class='frame'>"
         f"{sidebar(site, meta, user, active, cats, editor)}"
         f"<div class='wrap'>{topbar(user, meta, login, active, editor, bool(cart_html))}"
         f"{web_pixel.px_art('px-bunting', 'strip')}{notice_html}"
@@ -1005,7 +1026,8 @@ def render_page(items: list, meta: dict, user: dict = None, csrf: str = "", logi
     gal = meta.get("gallery_html") or ""   # แถบสมุดภาพซีซัน (T-251) — backend ส่งมาแล้วพร้อมใช้
     gal_js = meta.get("gallery_js") or ""  # หน้านี้ใช้ JS ของหน้าร้าน ต้องต่อ JS ของแถบเอง
     gal_css = meta.get("gallery_css") or ""
-    main = (f"<div class='homeonly'>{hero}{tiles_html(site, meta, user, editor)}{gal}</div>"
+    # แถบสมุดภาพอยู่เหนือป้าย Donate / Redeem (Pie 4 ธ.ค.)
+    main = (f"<div class='homeonly'>{hero}{gal}{tiles_html(site, meta, user, editor)}</div>"
             f"{cathead}{cat_sec}{feat_sec}"
             + web_pixel.shelf_strip()
             + f"<section aria-labelledby='allT'>" + sech("ALL ITEMS", all_title, "allT", sid="all")
