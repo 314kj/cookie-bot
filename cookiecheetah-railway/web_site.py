@@ -16,14 +16,21 @@ SPECIAL = {"spin": "ห้องหมุนวงล้อ", "discord": "เข
            "all": "ของทั้งหมด"}
 
 PRESETS = {
-    "glitter": {"label": "ดำเลื่อมชมพู", "page": "#050507", "bg": "#0A0A0E", "panel": "#111117", "card": "#17171F",
-                "card2": "#21212B", "line": "#2A2A36", "line2": "#3C3C4C", "outline": "#000000", "glit": "#FF6FBF"},
-    "mint": {"label": "ดำเลื่อมฟ้ามิกุ", "page": "#040707", "bg": "#090D0E", "panel": "#0F1517", "card": "#151D1F",
-             "card2": "#1E2A2C", "line": "#28373A", "line2": "#3A4E52", "outline": "#000000", "glit": "#5AE3D8",
-             "teal": "#39C5BB", "teal2": "#86E3DC", "teal-d": "#1C6B65", "on-teal": "#002420", "wt2": "#3A6BFF",
-             "pink": "#FF4FB0"},
-    "night": {"label": "ดำล้วน (ไม่มีเลื่อม)", "page": "#000000", "bg": "#08080A", "panel": "#101013", "card": "#16161A",
-              "card2": "#202026", "line": "#2A2A32", "line2": "#3A3A44", "outline": "#000000", "glit": "transparent"},
+    # ธีมแบรนด์ Cookie Cheetah (Pie เคาะ 4 ธ.ค. 2026) — แทนธีมดำเลื่อมชมพูเดิมทั้งชุด
+    "cookie": {"label": "คุกกี้ (สว่าง)", "page": "#FBF7F1", "bg": "#FBF7F1", "panel": "#FFFCF6",
+               "card": "#FFFCF6", "card2": "#F1E9DD", "line": "#E2D6C5", "line2": "#D6C7B2",
+               "outline": "#1A1613", "glit": "transparent", "ink": "#1A1613", "muted": "#756858",
+               "dim": "#8E8071", "teal": "#D26000", "teal2": "#B85100", "teal-d": "#8E3C00",
+               "on-teal": "#1A1613", "pink": "#B6DDE7", "gold": "#B85100", "bad": "#B04A3C",
+               "chrome": "#FFFCF6", "chrome-d": "#E2D6C5", "paper": "#FFFCF6", "paper-dot": "#EDE3D4",
+               "wt2": "#D26000"},
+    "cookie-dark": {"label": "คุกกี้ (มืด น้ำตาลเข้ม)", "page": "#241A13", "bg": "#241A13", "panel": "#2F2219",
+                    "card": "#2F2219", "card2": "#3C2C20", "line": "#513C29", "line2": "#634C35",
+                    "outline": "#0E0907", "glit": "transparent", "ink": "#F7EDE0", "muted": "#A8927C",
+                    "dim": "#8E7A66", "teal": "#FF7A3D", "teal2": "#FFA66F", "teal-d": "#C2531F",
+                    "on-teal": "#241A13", "pink": "#8FB6C1", "gold": "#FFA66F", "bad": "#D97467",
+                    "chrome": "#3C2C20", "chrome-d": "#241A13", "paper": "#2F2219", "paper-dot": "#3C2C20",
+                    "wt2": "#FF7A3D"},
 }
 
 # ช่องที่แก้ได้: fields = {ชื่อ: (ชนิด, ยาวสุด)} · images = ชื่อช่องรูป
@@ -52,7 +59,7 @@ DEFAULT = {
                 "btn": "Donate Now!", "link": "/donate", "color": "c3", "img": ""}],
     "cats": {},
     "deco": {"bg": "", "left": "", "right": ""},
-    "theme": {"preset": "glitter", "accent": "", "accent2": ""},
+    "theme": {"preset": "cookie", "accent": "", "accent2": ""},
     "donate": {"title": "Donate", "intro": "", "color": "c1", "img": ""},
 }
 LIST_SLOTS = ("tiles", "hero", "promos")
@@ -85,6 +92,8 @@ def _clean_value(kind: str, value, limit: int) -> str:
             raise SiteError("สีต้องเป็นรหัสแบบ #39C5BB")
         return value.upper()
     if kind == "preset":
+        if value in ("glitter", "mint", "night"):  # ธีมเก่าที่ถอดออก 4 ธ.ค. -> ตกมาที่แบรนด์ใหม่
+            return "cookie"
         if value not in PRESETS:
             raise SiteError("ไม่มีธีมนี้")
         return value
@@ -261,7 +270,7 @@ def _ink_on(hex_color: str) -> str:
 
 def theme_css(theme: dict) -> str:
     """ตัวแปรสีของธีม (ค่าผ่านการตรวจแล้วทั้งหมด → ใส่ใน <style> ได้ปลอดภัย)"""
-    p = PRESETS.get(theme.get("preset"), PRESETS["glitter"])
+    p = PRESETS.get(theme.get("preset"), PRESETS["cookie"])  # ชื่อธีมเก่าที่ถูกถอด -> ตกมาที่แบรนด์ใหม่
     css = [f"--{k}:{v}" for k, v in p.items() if k != "label"]
     accent = theme.get("accent") or ""
     if HEX.fullmatch(accent):

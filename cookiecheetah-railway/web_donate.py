@@ -7,6 +7,7 @@
 import html
 
 import web_art
+import web_pixel
 import web_site
 from season import (DEFAULT_FEE_BPS, DEFAULT_TIERS, TIERS as TIER_DEFS, net_of, next_tier,
                     tier_info, tier_of)
@@ -598,69 +599,11 @@ ART = tuple(web_art.asset(f"donate-s{i}.jpg") for i in (1, 2, 3, 4))
 # ฟ้านอกหน้าต่างเปลี่ยนด้วยคลาส p12/p38/p66/p100 ที่ <html> (มาจาก stage_of) ไม่ใช่สีในนี้
 SCENE_SKY = ("นอกหน้าต่างฟ้ายังมืด", "นอกหน้าต่างฟ้ายังมืด เริ่มมีแสงจาง",
              "นอกหน้าต่างฟ้าเริ่มสาง", "นอกหน้าต่างฟ้าสว่างแล้ว")
-SCENE_SVG = """<svg viewBox='0 0 1200 470' role='img' aria-label='{alt}'>
-<defs><linearGradient id='skyg' x1='0' y1='0' x2='0' y2='1'>
-<stop offset='0%' stop-color='var(--sky-a)'/><stop offset='100%' stop-color='var(--sky-b)'/>
-</linearGradient><clipPath id='winc'><rect x='1002' y='62' width='142' height='172' rx='5'/></clipPath></defs>
-<rect class='glass' x='1002' y='62' width='142' height='172' rx='5'/>
-<g clip-path='url(#winc)' class='stars'>
-<circle cx='1030' cy='96' r='2' fill='var(--star)'/><circle cx='1086' cy='80' r='1.6' fill='var(--star)'/>
-<circle cx='1112' cy='140' r='2' fill='var(--star)'/><circle cx='1046' cy='166' r='1.5' fill='var(--star)'/>
-<circle cx='1098' cy='196' r='1.8' fill='var(--star)'/></g>
-<rect class='ln' x='1002' y='62' width='142' height='172' rx='5'/>
-<path class='ln-2' d='M1073 62v172M1002 148h142'/>
-<path class='ln' d='M28 352h1144'/>
-<path class='ln-3' d='M214 352v96M986 352v96'/>
-<g><path class='fill-p' d='M250 300h40l-7 52h-26z'/>
-<path class='ln-2' d='M250 300h40l-7 52h-26z'/>
-<path class='fill-p' d='M244 292h52a4 4 0 010 8h-52a4 4 0 010-8z'/>
-<path class='ln-2' d='M244 292h52a4 4 0 010 8h-52a4 4 0 010-8z'/>
-<path class='ln-3' d='M262 292c0-6 4-9 8-9s8 3 8 9'/>
-<g class='steam'><path class='ln-3' d='M256 278c8-9-4-17 4-26M284 278c8-9-4-17 4-26'/></g></g>
-<g><path class='fill-p' d='M306 314h32l-6 38h-20z'/>
-<path class='ln-2' d='M306 314h32l-6 38h-20z'/>
-<path class='fill-p' d='M301 307h42a3.5 3.5 0 010 7h-42a3.5 3.5 0 010-7z'/>
-<path class='ln-2' d='M301 307h42a3.5 3.5 0 010 7h-42a3.5 3.5 0 010-7z'/>
-<g class='steam-b'><path class='ln-3' d='M322 294c7-8-3-14 3-22'/></g></g>
-<g class='breathe'>
-<path class='fill-p' d='M402 216c-26 10-38 34-40 66l-4 70h164l-4-70c-2-32-14-56-40-66z'/>
-<path class='ln' d='M402 216c-26 10-38 34-40 66l-4 70M522 352l-4-70c-2-32-14-56-40-66'/>
-<path class='ln-2' d='M424 192v22M456 192v22'/>
-<path class='ln-2' d='M400 216c12 18 68 18 80 0'/>
-<path class='ln-3' d='M430 230v28M450 230v24'/>
-<path class='ln' d='M366 276c-20 14-28 34-26 54 1 10 5 17 12 22'/>
-<path class='ln' d='M518 276c20 14 30 32 32 50 1 10-2 18-8 24'/>
-<path class='fill-p' d='M398 152a42 46 0 0184 0 42 46 0 01-84 0z'/>
-<path class='ln' d='M398 152a42 46 0 0184 0 42 46 0 01-84 0z'/>
-<path class='ln-2' d='M400 150c-2-32 16-48 40-48s42 16 40 48'/>
-<path class='ln-3' d='M432 108c-10 6-16 16-18 28'/>
-<path class='fill-p' d='M418 94a21 19 0 0142 0 21 19 0 01-42 0z'/>
-<path class='ln' d='M418 94a21 19 0 0142 0 21 19 0 01-42 0z'/>
-<path class='ln-3' d='M428 88c5-5 14-6 20-1'/>
-<g class='blink'><path class='ln-2' d='M418 156c4-6 11-6 15 0M447 156c4-6 11-6 15 0'/></g>
-<path class='ln-2' d='M430 176c6 6 14 6 20 0'/></g>
-<path class='fill-p' d='M596 332l24-94h120l24 94z'/>
-<path class='glass screen' d='M612 326l20-80h96l20 80z'/>
-<path class='ln' d='M596 332l24-94h120l24 94z'/>
-<path class='ln' d='M584 332h192l12 16H572z'/>
-<path class='ln-3' d='M640 340h80'/>
-<g class='tail'><path d='M918 338c34-4 44-28 32-48' fill='none' stroke='var(--brand-deep)'
- stroke-width='2.6' stroke-linecap='round'/></g>
-<g><path class='fill-cat' d='M850 352c0-46 12-70 34-70s34 24 34 70z'/>
-<path class='fill-p' d='M872 352c0-28 5-42 12-42s12 14 12 42z'/>
-<path class='ln-2' d='M850 352c0-46 12-70 34-70s34 24 34 70'/>
-<path class='ln-3' d='M872 352c0-28 5-42 12-42s12 14 12 42'/>
-<path class='ln-3' d='M856 324c5 3 10 3 15 0M858 304c4 2 8 2 12 0'/>
-<path class='fill-cat' d='M862 238l-6-24 22 12z'/>
-<path class='ln-2' d='M862 238l-6-24 22 12z'/>
-<g class='ear'><path class='fill-cat' d='M906 238l6-24-22 12z'/>
-<path class='ln-2' d='M906 238l6-24-22 12z'/></g>
-<path class='fill-cat' d='M854 256a30 28 0 0160 0 30 28 0 01-60 0z'/>
-<path class='ln-2' d='M854 256a30 28 0 0160 0 30 28 0 01-60 0z'/>
-<circle cx='874' cy='252' r='2.8' fill='var(--ink)'/>
-<circle cx='894' cy='252' r='2.8' fill='var(--ink)'/>
-<path class='ln-3' d='M881 264h6l-3 4z'/></g>
-</svg>"""
+# ฉากพิกเซลของหน้าโดเนท (Pie เคาะ 4 ธ.ค. แทนฉากลายเส้น 3 ธ.ค.)
+# ตัวฉากอยู่ใน web_pixel.SCENE ซึ่ง generate จาก cookie-ops/designs/t243-brand-4dec/pixel_scene.py
+# ฟ้านอกหน้าต่างยังเปลี่ยนด้วยคลาส p12/p38/p66/p100 ที่ <html> เหมือนเดิม (ผูกผ่าน --px-sky ใน DAY_CSS)
+SCENE_SVG = web_pixel.SCENE
+
 LEDE_TAIL = ("ยอดของซีซันนี้เพิ่งเริ่มเดิน", "ยอดของซีซันนี้มาได้สักพักแล้ว",
              "ยอดมาได้เกินครึ่งของซีซันแล้ว", "เหลืออีกนิดเดียวก็ครบยอดของซีซันนี้")
 
@@ -767,7 +710,7 @@ def _day_hero(on: bool, sn: dict, bar: dict, e) -> str:
     """ฉากที่ 1: ลายเส้นวาดในหน้า + หลอดเดียวของทั้งหน้า (ฟ้านอกหน้าต่างเปลี่ยนตาม % จริงของหลอด)"""
     pct = float(bar.get("pct") or 0) if on else 0.0
     st = stage_of(pct)
-    alt = ("คนดูแลเซิฟนั่งทำงานกลางดึกหน้าโน้ตบุ๊ก หันไปคุยกับแมวส้มที่นั่งอยู่บนโต๊ะ "
+    alt = ("ภาพพิกเซล: ห้องคนดูแลเซิฟตอนดึก มีโต๊ะคอม แมวส้มนั่งบนโต๊ะ และโถคุกกี้ "
            + SCENE_SKY[st - 1])
     art = f"<div class='draw'>{SCENE_SVG.format(alt=e(alt))}</div>"
     total = int(bar.get("total") or 0) if on else 0

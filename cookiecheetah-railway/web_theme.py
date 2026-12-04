@@ -488,6 +488,136 @@ body.catmode .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 """
 CSS = CSS.replace("__GLIT_A__", GLIT_A).replace("__GLIT_B__", GLIT_B)
 
+# ธีมแบรนด์ใหม่ 4 ธ.ค. 2026 — ต่อท้ายไว้เพื่อทับโครงเดิมโดยไม่ต้องรื้อ CSS เก่า
+BRAND = """/* ===== ธีมแบรนด์ Cookie Cheetah (Pie เคาะ 4 ธ.ค. 2026) =====
+   ทับโครงหน้าต่าง Win95 + พื้นดำเลื่อมเดิม ให้เป็นสติกเกอร์ไดคัทบนกระดาษครีม
+   สีมาจาก preset ใน web_site.PRESETS · โหมดมืดสลับด้วย #th-dark (ชนะด้วย specificity) */
+:root{--f-ui:"Mitr","Anuphan",system-ui,sans-serif;--f-body:"Anuphan","IBM Plex Sans Thai",system-ui,sans-serif;
+--cut:6px;--r-card:20px;--r-pill:999px;--sh:5px 6px 0 var(--outline);--sh-sm:3px 4px 0 var(--outline)}
+html{color-scheme:light}
+body{font-family:var(--f-body);background:var(--page)!important}
+.glit,.dbg{display:none!important}
+a{color:var(--teal2)}
+:focus-visible{outline:3px solid var(--teal2);outline-offset:3px}
+h1,h2,h3,h4,.sech b,.k{font-family:var(--f-ui);font-weight:600}
+/* หน้าต่าง -> การ์ดสติกเกอร์ */
+.win{border:var(--cut) solid var(--chrome);border-radius:var(--r-card);box-shadow:var(--sh);background:var(--card)}
+.wt{min-height:34px;padding:6px 10px 6px 14px;background:var(--card2);color:var(--muted);
+font:700 13px/1.4 var(--f-body);letter-spacing:0;border-radius:0}
+.wb i,.wb .wx{width:18px;height:16px;background:var(--line);color:var(--muted);font:12px/1 var(--f-body);
+box-shadow:none;border-radius:4px}
+.wc{padding:18px}
+.paper{background:var(--paper);color:var(--ink)}
+/* แถบซ้าย */
+.side{background:var(--panel);border-right:2px dashed var(--line)}
+.logo{font-family:var(--f-ui);color:var(--ink)}
+.slab{font:700 12px/1 var(--f-body);color:var(--muted);letter-spacing:0;text-transform:none}
+.snav a{border-radius:var(--r-pill);color:var(--ink);font-family:var(--f-body);font-weight:600}
+.snav a.on,.snav a[aria-current]{background:var(--teal);color:var(--on-teal);box-shadow:inset 0 0 0 2px var(--outline)}
+.snav a:hover{background:var(--card2)}
+.sdiv{border-top:2px dashed var(--line)}
+.sfoot a{color:var(--muted)}
+/* แถบบน */
+.topbar{background:var(--panel);border-bottom:2px dashed var(--line);backdrop-filter:none}
+.qbtn,.round,.login,.tlogout{border-radius:var(--r-pill);background:var(--card);color:var(--ink);
+box-shadow:inset 0 0 0 2px var(--outline);border:0;font-family:var(--f-body);font-weight:700}
+.qbtn.on,.qbtn.yl{background:var(--teal);color:var(--on-teal)}
+.pill{border-radius:var(--r-pill);background:var(--pink);color:var(--outline);box-shadow:inset 0 0 0 2px var(--outline);
+font-family:var(--f-ui);font-weight:600}
+.who b{font-family:var(--f-body)}
+.avatar{border-radius:50%;box-shadow:0 0 0 2px var(--outline)}
+.nb{background:var(--teal);color:var(--on-teal);box-shadow:0 0 0 2px var(--outline)}
+/* ปุ่ม */
+.btn{border-radius:var(--r-pill);font-family:var(--f-body);font-weight:700;background:var(--card);color:var(--ink);
+box-shadow:inset 0 0 0 2px var(--outline);border:0;text-shadow:none;filter:none}
+.btn.go,.btn.big,.btn:not(.alt):not(.bl):not(.gh){background:var(--teal);color:var(--on-teal);
+box-shadow:0 0 0 4px var(--chrome),var(--sh-sm),inset 0 0 0 2px var(--outline)}
+.btn.alt,.btn.gh{background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 2px var(--outline)}
+.btn:hover{translate:0 -2px}.btn:active{translate:2px 3px}
+.btn[disabled]{opacity:.5;translate:none}
+/* การ์ดของ + หมวด + โปรโมต */
+.card,.cat,.promo,.slide,.qtile{border-radius:var(--r-card)}
+.card{background:var(--card);border:var(--cut) solid var(--chrome);box-shadow:var(--sh)}
+.card .im,.cat .im,.good .im{background:var(--card2)}
+.card:nth-child(3n+2){rotate:-1.2deg}
+.card:hover{translate:0 -2px;rotate:0deg}
+.promo{border:var(--cut) solid var(--chrome);box-shadow:var(--sh);background:var(--pink);color:var(--outline)}
+.promo .btn{background:var(--teal);color:var(--on-teal)}
+.price,.cost{font-family:var(--f-ui);color:var(--teal2)}
+.chip,.tog,.type{border-radius:var(--r-pill);font-family:var(--f-body);font-weight:600;background:var(--card);
+color:var(--ink);box-shadow:inset 0 0 0 2px var(--line);border:0}
+.chip.on,.tog[aria-pressed=true],.type[aria-pressed=true]{background:var(--outline);color:var(--paper);box-shadow:none}
+/* หัวข้อส่วน: เลิกใช้ตัวพิมพ์ใหญ่เว้นช่วง */
+.sech .kick,.sech i,.kick{font-family:var(--f-body);font-weight:700;font-size:12px;letter-spacing:0;
+text-transform:none;color:var(--muted)}
+/* ค้นหา + ตัวกรอง */
+.filters,.sbox,.search{border-radius:var(--r-pill);background:var(--card);box-shadow:inset 0 0 0 2px var(--outline);border:0}
+.filters input,.sbox input{background:transparent;color:var(--ink);font-family:var(--f-body)}
+/* แถบขวา */
+.rail .win{box-shadow:var(--sh)}
+.bal b,.bal .k{font-family:var(--f-ui);color:var(--teal2)}
+/* ตะกร้า + โหมดแก้ไข */
+.cart,.drawer,.etools{background:var(--panel);color:var(--ink);border-color:var(--line)}
+.etools{border-radius:var(--r-pill);box-shadow:var(--sh-sm)}
+footer{color:var(--muted);font-family:var(--f-body)}
+/* ===== โหมดมืด (ผู้เล่นกดเองบนแถบบน) ชนะ preset ด้วย specificity ===== */
+:root:has(#th-dark:checked){--page:#241A13;--bg:#241A13;--panel:#2F2219;--card:#2F2219;--card2:#3C2C20;
+--line:#513C29;--line2:#634C35;--outline:#0E0907;--ink:#F7EDE0;--muted:#A8927C;--dim:#8E7A66;
+--teal:#FF7A3D;--teal2:#FFA66F;--teal-d:#C2531F;--on-teal:#241A13;--pink:#8FB6C1;--gold:#FFA66F;--bad:#D97467;
+--chrome:#3C2C20;--chrome-d:#241A13;--paper:#2F2219;--paper-dot:#3C2C20;--wt2:#FF7A3D;--glit:transparent}
+:root:has(#th-dark:checked) html,html:has(#th-dark:checked){color-scheme:dark}
+/* ===== สลับไทย / อังกฤษ (CSS ล้วน ปิด JS แล้วยังอ่านไทยได้) ===== */
+.en{display:none}
+:root:has(#lg-en:checked) .th{display:none}
+:root:has(#lg-en:checked) .en{display:inline}
+/* ===== แถบสลับธีม/ภาษา บนแถบบน ===== */
+.seg{display:inline-flex;gap:0;flex-shrink:0}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{cursor:pointer;padding:6px 12px;font:700 12px/1.4 var(--f-body);background:var(--card);color:var(--muted);
+box-shadow:inset 0 0 0 2px var(--outline)}
+.seg label:first-of-type{border-radius:var(--r-pill) 0 0 var(--r-pill)}
+.seg label:last-of-type{border-radius:0 var(--r-pill) var(--r-pill) 0}
+.seg input:checked+label{background:var(--teal);color:var(--on-teal)}
+.seg input:focus-visible+label{outline:3px solid var(--teal2);outline-offset:2px}
+/* ===== ของตกแต่งพิกเซล ===== */
+.px-art{display:block;width:100%;height:auto;image-rendering:pixelated}
+.strip{display:block;width:100%;height:auto;image-rendering:pixelated;margin:0}
+.pxi{width:1.5em;height:1.5em;image-rendering:pixelated;vertical-align:-.35em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+
+/* ---- รอบแก้ที่ 2: ตัวเลขกับป้ายสีที่ยังเป็นของธีมดำ ---- */
+.price b,.money b,.bal .big,.bal .lab b{color:var(--teal2);text-shadow:none;font-family:var(--f-ui);font-weight:600}
+.bal .big{font-size:48px}
+.k{font:600 13px/1.3 var(--f-body);letter-spacing:0;color:var(--muted)}
+.sech h2 .k,.bal .lab .k{font-size:13px}
+.sech h2{font-family:var(--f-ui)}
+.btn[disabled],.btn:disabled{background:var(--card);color:var(--muted);box-shadow:inset 0 0 0 2px var(--line)}
+/* ชุดสีที่คนแก้ร้านเลือกได้: ไล่เป็นสีอ่อนของแบรนด์ ตัวหนังสือเป็นสีหมึกเสมอ */
+.c0{background:#B6DDE7}.c1{background:#FBE3D2}.c2{background:#F6E3B0}.c3{background:#CFE4E9}
+.c4{background:#FFD9C2}.c5{background:#F0CFC9}.c6{background:#D9E6CC}
+:root:has(#th-dark:checked) .c0{background:#2E4A52}
+:root:has(#th-dark:checked) .c1{background:#4A2614}
+:root:has(#th-dark:checked) .c2{background:#4A3E1C}
+:root:has(#th-dark:checked) .c3{background:#24383E}
+:root:has(#th-dark:checked) .c4{background:#4C2E1A}
+:root:has(#th-dark:checked) .c5{background:#45241F}
+:root:has(#th-dark:checked) .c6{background:#2C3A22}
+.slide,.promo,.qtile,.cat{color:var(--outline)}
+.slide h1,.slide h2,.slide p,.promo h3,.promo p{color:var(--outline);text-shadow:none}
+.slide .btn,.promo .btn{background:var(--teal);color:var(--on-teal)}
+.stk{color:var(--outline)}
+
+/* ---- สีของภาพพิกเซล (ชุดเดียวใช้ทั้งเว็บ เปลี่ยนตามโหมดมืดเอง) ---- */
+:root{--px-line:#2E1D12;--px-cloth:#F3E7D6;--px-cloth-2:#FFFCF6;--px-orange:#D26000;--px-orange-deep:#8E3C00;
+--px-sky-l:#CDE8F0;--px-sky:#7FA9B5;--px-sky-deep:#2B4A63;--px-wood:#A9743F;--px-wood-dark:#7A4F27;
+--px-leaf:#6E8F62;--px-glow:#FBE9C8;--px-wall:#C9B49C;--px-wall-2:#D7C4AE;--px-floor:#8E7257;
+--px-pot:#C4663B;--px-metal:#8E8E8E}
+:root:has(#th-dark:checked){--px-cloth:#D8C8B2;--px-cloth-2:#EDE0CC;--px-orange:#FF7A3D;
+--px-sky-l:#4C7482;--px-sky:#35606E;--px-wall:#3A2A1E;--px-wall-2:#4A3728;--px-floor:#271B13}
+.strip{margin:0 0 4px}
+"""
+CSS = CSS + BRAND
+
 # ======================================================================================
 # ธีม "ส้มเป็นหลัก + โหมดมืด" (Pie เคาะ 3 ธ.ค. 2026 รอบแก้ที่ 2)
 # สเปก: cookie-ops/kb/ref/web-theme-3dec.md · ตัวอย่างที่เคาะ: kb/ref/T-211-donate/mock-E-orange.html
@@ -500,22 +630,22 @@ CSS = CSS.replace("__GLIT_A__", GLIT_A).replace("__GLIT_B__", GLIT_B)
 DAY_FONTS = ("<link rel='preconnect' href='https://fonts.googleapis.com'>"
              "<link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>"
              "<link href='https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700"
-             "&amp;family=Bai+Jamjuree:wght@600;700&amp;display=swap' rel='stylesheet'>")
+             "&amp;family=Mitr:wght@400;500;600&amp;display=swap' rel='stylesheet'>")
 
 DAY_CSS = """
 :root{
 /* โหมดสว่าง */
 --l-paper:#FBF7F1;--l-paper-2:#FFFCF6;--l-paper-3:#F1E9DD;--l-line:#E2D6C5;
 --l-ink:#1A1613;--l-ink-2:#4A4038;--l-muted:#756858;
---l-brand:#FF5B2E;--l-brand-ink:#1A1613;--l-brand-deep:#C23C13;--l-brand-soft:#FFE6DB;
+--l-brand:#D26000;--l-brand-ink:#1A1613;--l-brand-deep:#B85100;--l-brand-soft:#FBE3D2;
 --l-wall-a:#FDF8F1;--l-wall-b:#EFE3D2;
 --l-sh:0 1px 2px rgba(26,22,19,.05),0 10px 28px -14px rgba(26,22,19,.22);
 --l-sh-lift:0 2px 4px rgba(26,22,19,.06),0 22px 46px -18px rgba(26,22,19,.32);
 /* โหมดมืด */
---d-paper:#141110;--d-paper-2:#1E1A17;--d-paper-3:#2A241F;--d-line:#3A322B;
---d-ink:#F7F1E8;--d-ink-2:#D6CCBF;--d-muted:#9C8F80;
---d-brand:#FF7A4D;--d-brand-ink:#141110;--d-brand-deep:#FFA179;--d-brand-soft:#3A2217;
---d-wall-a:#1B1613;--d-wall-b:#0E0B0A;
+--d-paper:#241A13;--d-paper-2:#2F2219;--d-paper-3:#3C2C20;--d-line:#513C29;
+--d-ink:#F7F1E8;--d-ink-2:#DBCBB8;--d-muted:#A8927C;
+--d-brand:#FF7A3D;--d-brand-ink:#241A13;--d-brand-deep:#FFA66F;--d-brand-soft:#4A2614;
+--d-wall-a:#2A1E16;--d-wall-b:#1A120D;
 --d-sh:0 1px 2px rgba(0,0,0,.4),0 10px 28px -14px rgba(0,0,0,.7);
 --d-sh-lift:0 2px 4px rgba(0,0,0,.45),0 22px 46px -18px rgba(0,0,0,.8);
 /* ชุดที่ทำงานอยู่ (ค่าเริ่มต้น = สว่าง) */
@@ -532,7 +662,7 @@ color-scheme:light;
 --sky100-a:#E79A42;--sky100-b:#FFD39B;
 --sky-a:var(--sky12-a);--sky-b:var(--sky12-b);
 --mask-on:#000;--star:#FFFFFF66;
---f-d:"Bai Jamjuree",sans-serif;--f-b:"Anuphan",ui-sans-serif,sans-serif;
+--f-d:"Mitr","Bai Jamjuree",sans-serif;--f-b:"Anuphan",ui-sans-serif,sans-serif;
 --r-sm:10px;--r-md:16px;--r-lg:26px;
 --s-xs:8px;--s-sm:12px;--s-md:16px;--s-lg:24px;--s-xl:40px;--s-2xl:64px;
 --t-xs:0.8125rem;--t-sm:0.875rem;--t-lg:1.25rem;
@@ -786,4 +916,31 @@ background:var(--paper-2);font-size:var(--t-sm)}
 .track__have{transform:scaleX(1)}
 .track__pct{opacity:1}
 .steam,.steam-b{opacity:.7}}
+
+/* ===== ฉากพิกเซลของหน้าโดเนท (Pie เคาะ 4 ธ.ค.) =====
+   สีทุกชิ้นเป็น var(--px-*) · ฟ้านอกหน้าต่างผูกกับ --sky-a/--sky-b ที่เปลี่ยนตามคลาส p12/p38/p66/p100 */
+:root{--px-line:#2E1D12;--px-hair:#4A3326;--px-cloth:#F3E7D6;--px-cloth-2:#FFFCF6;
+--px-orange:#D26000;--px-orange-deep:#8E3C00;--px-wood:#A9743F;--px-wood-dark:#7A4F27;
+--px-leaf:#6E8F62;--px-glow:#FBE9C8;--px-wall:#C9B49C;--px-wall-2:#D7C4AE;--px-floor:#8E7257;
+--px-metal:#8E8E8E;--px-pot:#C4663B}
+:root:has(#m-dark:checked){--px-cloth:#D8C8B2;--px-wall:#3A2A1E;--px-wall-2:#4A3728;--px-floor:#271B13;
+--px-orange:#FF7A3D;--px-wood:#8A5D33;--px-wood-dark:#5E3C1E}
+@media (prefers-color-scheme:dark){:root:has(#m-auto:checked){--px-cloth:#D8C8B2;--px-wall:#3A2A1E;
+--px-wall-2:#4A3728;--px-floor:#271B13;--px-orange:#FF7A3D;--px-wood:#8A5D33;--px-wood-dark:#5E3C1E}}
+.pxscene{display:block;width:100%;height:auto;image-rendering:pixelated;--px-sky:var(--sky-a);--px-sky-deep:var(--sky-b)}
+.p100 .px-star{display:none}
+@keyframes px-tail{0%,100%{rotate:0deg}50%{rotate:-14deg}}
+@keyframes px-steam{0%{translate:0 2px;opacity:0}40%{opacity:1}100%{translate:0 -6px;opacity:0}}
+@keyframes px-breathe{0%,100%{translate:0 0}50%{translate:0 -.6px}}
+@keyframes px-blink{0%,92%,100%{opacity:1}95%{opacity:.35}}
+.px-tail{transform-origin:135px 54px;animation:px-tail 3.6s cubic-bezier(.2,.7,.3,1) infinite}
+.px-steam{animation:px-steam 3.2s linear infinite}
+.px-body{animation:px-breathe 4.4s cubic-bezier(.2,.7,.3,1) infinite}
+.px-star{animation:px-blink 4s steps(1,end) infinite}
+.px-star.s1{animation-delay:-1s}.px-star.s2{animation-delay:-2s}.px-star.s3{animation-delay:-3s}
+@media (prefers-reduced-motion:reduce){.px-tail,.px-steam,.px-body,.px-star{animation:none!important}}
+/* ฉากพิกเซลมีพื้นห้องเต็มขอบล่าง ตัวหนังสือจึงไม่ดึงขึ้นไปทับเหมือนฉากลายเส้นเดิม */
+.hero__over{margin-top:var(--s-md)}
+.draw{max-width:none;margin-inline:0}
+.p100 .px-moon{display:none}
 """

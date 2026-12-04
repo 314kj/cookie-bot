@@ -12,6 +12,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import web_art
+import web_pixel
 import web_site
 from urllib.parse import quote
 
@@ -612,6 +613,13 @@ def topbar(user, meta: dict, login: bool, active: str, editor: bool = False, car
         parts.append(f"<a class='qbtn yl{' on' if active == 'donate' else ''}' href='/donate'>"
                      f"<img class='ck' src='{web_art.COOKIE_FOIL}' width='30' height='30' alt=''><span>Donate</span></a>")
     parts.append("<span class='tsp'></span>")
+    parts.append(
+        "<form class='seg' aria-label='ธีม'>"
+        "<input type='radio' name='ckTheme' id='th-light' checked><label for='th-light'>"
+        "สว่าง</label>"
+        "<input type='radio' name='ckTheme' id='th-dark'><label for='th-dark'>"
+        "มืด</label></form>"
+        )
     if editor:
         parts.append(f"<button class='round' id='editToggle' type='button' aria-pressed='false' title='โหมดแก้ไขหน้าเว็บ' "
                      f"aria-label='โหมดแก้ไขหน้าเว็บ'>{px('edit', 24)}</button>")
@@ -749,12 +757,12 @@ SITE_DIALOG = (
 def head_html(title: str, nonce: str = "") -> str:
     return ("<!doctype html><html lang='th'><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<meta name='theme-color' content='#050507'>"
+            "<meta name='theme-color' content='#FBF7F1'>"
             f"<title>{html.escape(title)}</title>"
             f"<link rel='icon' href='{web_art.asset('cookie-64.webp')}'>"
             "<link rel='preconnect' href='https://fonts.googleapis.com'>"
-            "<link href='https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,400;0,600;0,700;1,700"
-            "&family=IBM+Plex+Sans+Thai:wght@400;600&family=VT323&display=swap' rel='stylesheet'>")
+            "<link href='https://fonts.googleapis.com/css2?family=Mitr:wght@400;500;600"
+            "&family=Anuphan:wght@400;500;600;700&family=VT323&display=swap' rel='stylesheet'>")
 
 
 def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: bool, main: str, rail: str,
@@ -765,7 +773,7 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
     e = html.escape
     site = meta.get("site") or web_site.load("")
     deco = site["deco"]
-    deco_html = "<div class='glit' aria-hidden='true'></div>"
+    deco_html = web_pixel.SPRITES
     if deco["bg"]:
         deco_html += f"<div class='dbg' style=\"background-image:url('{e(img_url(deco['bg']))}')\"></div>"
     for key, cls in (("left", "l"), ("right", "r")):
@@ -782,7 +790,8 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
         + f"<style>{CSS}{extra_css}{web_site.theme_css(site['theme'])}</style></head>"
         f"<body class='{e(body_cls)}'>{deco_html}<div class='frame'>"
         f"{sidebar(site, meta, user, active, cats, editor)}"
-        f"<div class='wrap'>{topbar(user, meta, login, active, editor, bool(cart_html))}{notice_html}"
+        f"<div class='wrap'>{topbar(user, meta, login, active, editor, bool(cart_html))}"
+        f"{web_pixel.px_art('px-bunting', 'strip')}{notice_html}"
         f"<div class='{content_cls}'><main class='main' id='main'>{main}</main>"
         + (f"<aside class='rail' aria-label='ข้อมูลเพิ่มเติม'>{rail}</aside>" if rail else "")
         + f"</div><footer>{e(meta.get('footer') or '')}</footer></div></div>"
