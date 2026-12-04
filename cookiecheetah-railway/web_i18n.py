@@ -60,6 +60,23 @@ EN = {
     "ตอนนี้ยังไม่เปิดให้กรอกยอดเอง เลือกจากรายการข้างล่างได้เลย":
         "Typing your own amount is off right now. Pick one below instead.",
     "ที่พีคสุดของซีซัน": "Season peak", "ยอดที่ยังขาด": "Still needed", "เป้าของซีซัน": "Season goal",
+    # ตู้สุ่ม "ตู้คุกกี้" (T-243)
+    "ตู้คุกกี้": "Cookie machines", "ตู้มาใหม่": "New machine", "ตู้อื่นในตอนนี้": "Other machines",
+    "เข้าตู้นี้": "Open", "ยังไม่มีตู้สุ่ม": "No machines yet",
+    "โอกาสเต็มของตู้นี้": "Full odds", "ชั้น": "Tier", "โอกาส": "Odds",
+    "ของในชั้นนี้": "What is inside", "ได้ซ้ำ": "Duplicate",
+    "ที่ได้ล่าสุดจากตู้นี้": "Your latest pulls",
+    "หมุน 1 ครั้ง": "Spin once", "หมุน 10 ครั้ง": "Spin ten", "หมุน 100 ครั้ง": "Spin a hundred",
+    "ข้ามเอฟเฟกต์": "Skip", "ลองอีกครั้ง": "Try again", "ปิด": "Close", "หมุนเลย": "Spin now",
+    "ยกเลิก": "Cancel", "กำลังหมุน…": "Spinning…", "ได้ของแล้ว": "You got it",
+    "การันตีรอบย่อย": "Small guarantee", "การันตีใหญ่": "Big guarantee",
+    "คุณหมุนตู้นี้ไปแล้ว": "Your spins here", "ของในตู้ทั้งหมด": "Items in this machine",
+    "ราคาต่อครั้ง": "Price per spin", "เปิดอยู่": "Open", "ปิดแล้ว": "Closed",
+    "คุกกี้ไม่พอสำหรับชุดนี้": "Not enough cookies for this batch",
+    "ตู้นี้หมุนไม่ได้แล้ว ดูอัตราย้อนหลังได้": "This machine is closed. The odds stay visible.",
+    "ของในตู้เป็นของตกแต่งเท่านั้น": "Decorations only",
+    "ตู้นี้ไม่มีการันตี ทุกครั้งสุ่มตามอัตราในตารางล้วนๆ":
+        "No guarantee here. Every spin follows the table.",
     # หน้าแรก / การ์ดโปรโมต
     "หมุนวงล้อฟรี": "Free daily spin", "ไปหมุน": "Spin",
     "หมุนวันละครั้ง ได้คุกกี้ไปแลกของในเกม": "One spin a day. Cookies you can spend in the shop.",
@@ -71,6 +88,19 @@ PATTERNS = (
     (re.compile(r"^แลกได้ ([\d,]+) ครั้ง/คน$"), r"\1 per player"),
     (re.compile(r"^ออกจากระบบ \((.+)\)$"), r"Log out (\1)"),
     (re.compile(r"^พบ ([\d,]+) จาก ([\d,]+) รายการ$"), r"\1 of \2 items"),
+    # ตู้สุ่ม (T-243) — ประโยคที่ประกอบจากค่าของตู้เอง
+    (re.compile(r"^หมุนหนึ่งที ([\d,]+)$"), r"\1 cookies a spin"),
+    (re.compile(r"^ลด ([\d,]+)$"), r"save \1"),
+    (re.compile(r"^เหลือ ([\d,]+)$"), r"\1 left"),
+    (re.compile(r"^เศษคุกกี้ ([\d,]+)$"), r"\1 crumbs"),
+    (re.compile(r"^ของ ([\d,]+) ชิ้น$"), r"\1 items"),
+    (re.compile(r"^([\d,]+) ชั้น$"), r"\1 tiers"),
+    (re.compile(r"^หมุนละ ([\d,]+)$"), r"\1 a spin"),
+    (re.compile(r"^การันตีชั้นสูงสุดที่ครั้งที่ ([\d,]+)$"), r"top tier guaranteed on spin \1"),
+    (re.compile(r"^อีก ([\d,]+) ครั้งได้(.+)ขึ้นไปแน่นอน$"), r"\1 more spins for \2 or better"),
+    (re.compile(r"^อีก ([\d,]+) ครั้งได้(.+)แน่นอน$"), r"\1 more spins for a guaranteed \2"),
+    (re.compile(r"^ทุก ([\d,]+) ครั้งได้(.+)ขึ้นไปแน่นอน$"), r"Every \1 spins: \2 or better"),
+    (re.compile(r"^ครั้งที่ ([\d,]+) ได้(.+)แน่นอน$"), r"Spin \1 is a guaranteed \2"),
 )
 
 # ที่ห้ามแตะ: โค้ด แม่แบบ ชื่อหน้า และช่องในฟอร์ม

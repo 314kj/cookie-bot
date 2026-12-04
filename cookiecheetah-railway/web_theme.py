@@ -625,6 +625,12 @@ box-shadow:inset 0 -4px 0 var(--px-wood-dark)}
 .px-side{display:flex;justify-content:space-around;gap:8px;padding:12px 4px 4px;opacity:.9}
 .px-side-i{width:28px;height:auto;display:block;image-rendering:pixelated}
 @media (max-width:720px){.px-shelf-row{justify-content:center;flex-wrap:wrap}}
+
+/* ---- ช่องกรอกยังเป็นสีดำของธีมเดิม (#0D0D12) — ให้เป็นกระดาษตามแบรนด์ (T-243 4 ธ.ค.) ---- */
+.fld input,.fld textarea,.fld select,.hexrow input[type=color],.ing{background:var(--card2);
+border:2px solid var(--line2);border-radius:12px;color:var(--ink)}
+.fld input::placeholder,.fld textarea::placeholder{color:var(--dim)}
+.fld input:focus,.fld textarea:focus,.fld select:focus{border-color:var(--teal)}
 """
 CSS = CSS + BRAND
 

@@ -561,6 +561,9 @@ def sidebar(site: dict, meta: dict, user, active: str, cats: list, editor: bool)
     more = []
     if meta.get("donate_on"):
         more.append(f"<a href='/donate' class='{'on' if active == 'donate' else ''}'>{px('heart', 24)}<span>Donate</span></a>")
+    if meta.get("gacha_on"):
+        more.append(f"<a href='/gacha' class='{'on' if active == 'gacha' else ''}'>{px('gift', 24)}"
+                    f"<span>ตู้คุกกี้</span></a>")
     if user and active == "shop":
         more.append(f"<a href='#hist'>{px('clock', 24)}<span>ประวัติการแลก</span></a>")
     if user and user.get("wallet_url"):
@@ -617,6 +620,9 @@ def topbar(user, meta: dict, login: bool, active: str, editor: bool = False, car
     if meta.get("donate_on"):
         parts.append(f"<a class='qbtn yl{' on' if active == 'donate' else ''}' href='/donate'>"
                      f"<img class='ck' src='{web_art.COOKIE_FOIL}' width='30' height='30' alt=''><span>Donate</span></a>")
+    if meta.get("gacha_on"):
+        parts.append(f"<a class='qbtn{' on' if active == 'gacha' else ''}' href='/gacha'>{px('gift', 24)}"
+                     f"<span>ตู้คุกกี้</span></a>")
     parts.append("<span class='tsp'></span>")
     parts.append(
         "<form class='seg' aria-label='ธีม'>"
@@ -639,7 +645,7 @@ def topbar(user, meta: dict, login: bool, active: str, editor: bool = False, car
                      f"<small>{'EDITOR' if editor else 'MEMBER'}</small></span></span>")
         parts.append(f"<a class='round tlogout' href='/logout' title='ออกจากระบบ' aria-label='ออกจากระบบ'>{px('logout', 24)}</a>")
     elif login:
-        nxt = "?next=/donate" if active == "donate" else ""
+        nxt = f"?next=/{active}" if active in ("donate", "gacha") else ""
         parts.append(f"<a class='login' href='/login{nxt}'>เข้าสู่ระบบด้วย Discord</a>")
     return f"<header class='topbar'>{''.join(parts)}</header>"
 

@@ -41,6 +41,7 @@ from discord import app_commands, ui
 
 import faq_engine
 import ckx_link
+import gacha
 import member_roles
 import season
 import web_catalog
@@ -579,6 +580,7 @@ class Database:
                 receipt_id INTEGER,
                 log_id INTEGER,
                 note TEXT NOT NULL DEFAULT '',
+                src TEXT NOT NULL DEFAULT '',          -- '' = แลกจากร้าน · 'gacha' = ได้จากตู้สุ่ม (ไม่ได้ตัดสต็อกร้าน)
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -688,6 +690,71 @@ class Database:
                 by_id INTEGER
             );
             CREATE INDEX IF NOT EXISTS idx_legacy_user ON legacy_donations(discord_id, id);
+            -- ตู้สุ่ม "ตู้คุกกี้" (T-243) · การคิดเลขและการตรวจค่าอยู่ใน gacha.py
+            -- ของรางวัลทุกชิ้นชี้ไปที่ shop_items.code → ผ่านกฎ "ห้ามเพิ่มพลังตัวละคร" มาแล้ว
+            CREATE TABLE IF NOT EXISTS gacha_machines(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                name TEXT NOT NULL,
+                blurb TEXT NOT NULL DEFAULT '',
+                colour TEXT NOT NULL DEFAULT 'm1',          -- 1 ใน 5 สีตู้ (ชื่อสีอยู่ใน gacha.COLOURS)
+                status TEXT NOT NULL DEFAULT 'draft',       -- draft = ซ่อน · open = หมุนได้ · closed = ดูอัตราได้ หมุนไม่ได้
+                price INTEGER NOT NULL DEFAULT 100,         -- คุกกี้ต่อการหมุน 1 ครั้ง
+                bulk10_pct INTEGER NOT NULL DEFAULT 0,      -- ส่วนลดตอนกด 10 ครั้ง (%)
+                bulk100_pct INTEGER NOT NULL DEFAULT 0,     -- ส่วนลดตอนกด 100 ครั้ง (%)
+                soft_every INTEGER NOT NULL DEFAULT 0,      -- ทุก N ครั้งได้ชั้น >= soft_min_tier (0 = ไม่มี)
+                soft_min_tier INTEGER NOT NULL DEFAULT 0,
+                hard_at INTEGER NOT NULL DEFAULT 0,         -- ครั้งที่ N ได้ hard_tier แน่นอน (0 = ไม่มี)
+                hard_tier INTEGER NOT NULL DEFAULT 0,
+                start_at TEXT NOT NULL DEFAULT '',
+                end_at TEXT NOT NULL DEFAULT '',
+                sort INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS gacha_tiers(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                machine_id INTEGER NOT NULL,
+                tier INTEGER NOT NULL,                      -- 1 ขึ้นไป · เลขมาก = หายากกว่า
+                name TEXT NOT NULL,
+                colour TEXT NOT NULL DEFAULT 'c0',
+                rate_bps INTEGER NOT NULL DEFAULT 0,        -- หมื่นละ · ทุกชั้นในตู้รวมกัน = 10000
+                dup_crumbs INTEGER NOT NULL DEFAULT 0,      -- ได้ซ้ำ → คืนเป็นคุกกี้กี่ชิ้น
+                UNIQUE(machine_id, tier)
+            );
+            CREATE TABLE IF NOT EXISTS gacha_prizes(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                machine_id INTEGER NOT NULL,
+                tier_id INTEGER NOT NULL,
+                item_code TEXT NOT NULL COLLATE NOCASE,     -- -> shop_items.code
+                weight INTEGER NOT NULL DEFAULT 1,
+                stock INTEGER NOT NULL DEFAULT -1           -- -1 = ไม่จำกัด
+            );
+            CREATE INDEX IF NOT EXISTS idx_gprize_machine ON gacha_prizes(machine_id, tier_id);
+            CREATE TABLE IF NOT EXISTS gacha_pity(
+                discord_id INTEGER NOT NULL,
+                machine_id INTEGER NOT NULL,
+                since_soft INTEGER NOT NULL DEFAULT 0,
+                since_hard INTEGER NOT NULL DEFAULT 0,
+                total INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(discord_id, machine_id)
+            );
+            CREATE TABLE IF NOT EXISTS gacha_rolls(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                discord_id INTEGER NOT NULL,
+                machine_id INTEGER NOT NULL,
+                tier INTEGER NOT NULL,
+                item_code TEXT NOT NULL DEFAULT '',
+                item_name TEXT NOT NULL DEFAULT '',
+                dup INTEGER NOT NULL DEFAULT 0,             -- 1 = ของซ้ำ กลายเป็นเศษคุกกี้
+                crumbs INTEGER NOT NULL DEFAULT 0,
+                cost INTEGER NOT NULL DEFAULT 0,            -- คุกกี้ของทั้งชุด (ใส่ที่ครั้งแรกของชุด)
+                batch TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_groll_user ON gacha_rolls(discord_id, machine_id, id);
+            CREATE INDEX IF NOT EXISTS idx_groll_machine ON gacha_rolls(machine_id, id);
             """
         )
         # ฐานข้อมูลจากเวอร์ชันก่อน: เติมคอลัมน์ที่ยังไม่มี (ข้อมูลเดิมไม่หาย)
@@ -705,6 +772,7 @@ class Database:
                 ("orders", "job_id INTEGER"),
                 ("orders", "cookies_given INTEGER NOT NULL DEFAULT 0"),
                 ("redemptions", "cart_id INTEGER"),
+                ("redemptions", "src TEXT NOT NULL DEFAULT ''"),
                 ("orders", "web_nonce TEXT"),
                 ("items", "image TEXT NOT NULL DEFAULT ''")):
             try:
@@ -1317,6 +1385,8 @@ class Database:
             if sets.get("code") and sets["code"] != old_code:  # เปลี่ยนรหัส → ใบแลกเดิมตามไปด้วย (สิทธิ์ต่อคน/คืนสต็อก)
                 self.conn.execute("UPDATE redemptions SET code=? WHERE code=? COLLATE NOCASE",
                                   (sets["code"], old_code))
+                self.conn.execute("UPDATE gacha_prizes SET item_code=? WHERE item_code=? COLLATE NOCASE",
+                                  (sets["code"], old_code))  # ไม่ตามไปด้วย = ของหายจากตู้เงียบๆ
 
     def shop_delete(self, code) -> bool:
         with self.conn:
@@ -1468,7 +1538,9 @@ class Database:
         """ตะกร้าที่ยังโพสต์ใน Discord ไม่ครบ (บอทรีสตาร์ทกลางทาง) — ทำต่อตอนเปิดบอท"""
         since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         return self.conn.execute(
-            "SELECT * FROM carts WHERE created_at >= ? AND (receipt_id IS NULL OR id IN "
+            "SELECT * FROM carts WHERE created_at >= ? "
+            "AND EXISTS(SELECT 1 FROM redemptions WHERE cart_id = carts.id) "
+            "AND (receipt_id IS NULL OR id IN "
             "(SELECT cart_id FROM redemptions WHERE cart_id IS NOT NULL AND log_id IS NULL)) ORDER BY id",
             (since,)).fetchall()
 
@@ -1518,7 +1590,9 @@ class Database:
             if not ok:
                 return None
             self.conn.execute("UPDATE redemptions SET status='refunded', updated_at=? WHERE id=?", (self._now(), rid))
-            self.conn.execute("UPDATE shop_items SET stock=stock+? WHERE code=? AND stock >= 0", (r["qty"], r["code"]))
+            if r["src"] != "gacha":  # ของจากตู้สุ่มไม่เคยตัดสต็อกร้าน คืนสต็อกจะทำให้ของในร้านงอกขึ้นมาเอง
+                self.conn.execute("UPDATE shop_items SET stock=stock+? WHERE code=? AND stock >= 0",
+                                  (r["qty"], r["code"]))
             return balance
 
     # --- งานส่งของผ่าน Cookie Express ---
@@ -1592,6 +1666,258 @@ class Database:
         cols = ", ".join(f"{k}=?" for k in sets)
         with self.conn:
             self.conn.execute(f"UPDATE remind_batches SET {cols} WHERE id=?", (*sets.values(), batch_id))
+
+    # --- ตู้สุ่ม "ตู้คุกกี้" (T-243) ------------------------------------------
+    # การคิดเลขทั้งหมดอยู่ใน gacha.py · ที่นี่มีแต่ SQL
+    # ของที่ได้เดินทางเส้นเดิมทุกเส้น: carts -> redemptions -> ckx_jobs (ไม่มีระบบส่งของใหม่)
+
+    GACHA_FIELDS = {"code", "name", "blurb", "colour", "status", "price", "bulk10_pct", "bulk100_pct",
+                    "soft_every", "soft_min_tier", "hard_at", "hard_tier", "start_at", "end_at", "sort"}
+
+    def gacha_machines(self, statuses=None):
+        q = "SELECT * FROM gacha_machines"
+        args: tuple = ()
+        if statuses:
+            q += " WHERE status IN (" + ",".join("?" * len(statuses)) + ")"
+            args = tuple(statuses)
+        return self.conn.execute(q + " ORDER BY sort, id", args).fetchall()
+
+    def gacha_machine(self, code=None, machine_id=None):
+        if machine_id:
+            return self.conn.execute("SELECT * FROM gacha_machines WHERE id=?", (int(machine_id),)).fetchone()
+        return self.conn.execute("SELECT * FROM gacha_machines WHERE code=?", ((code or "").strip(),)).fetchone()
+
+    def gacha_tiers(self, machine_id):
+        return self.conn.execute("SELECT * FROM gacha_tiers WHERE machine_id=? ORDER BY tier",
+                                 (int(machine_id),)).fetchall()
+
+    def gacha_prizes(self, machine_id):
+        return self.conn.execute("SELECT * FROM gacha_prizes WHERE machine_id=? ORDER BY tier_id, id",
+                                 (int(machine_id),)).fetchall()
+
+    def gacha_save(self, machine: dict, tiers: list, machine_id=None) -> int:
+        """สร้าง/แก้ตู้ทั้งใบในทีเดียว (ชั้นกับของเขียนใหม่ทั้งชุด) — คืน id ของตู้
+        machine/tiers ต้องผ่าน gacha.clean_machine / gacha.clean_tiers มาแล้ว
+        ของชิ้นที่ยังอยู่และแอดมินไม่ได้แก้ช่องจำนวน (stock == stock_loaded) จะใช้จำนวนจริงตอนนี้
+        แทนค่าในฟอร์ม — กันเขียนทับของที่เพิ่งมีคนสุ่มออกไประหว่างเปิดหน้าค้างไว้"""
+        fields = {k: v for k, v in machine.items() if k in self.GACHA_FIELDS}
+        now = self._now()
+        with self.conn:
+            if machine_id:
+                cols = ", ".join(f"{k}=?" for k in fields)
+                self.conn.execute(f"UPDATE gacha_machines SET {cols}, updated_at=? WHERE id=?",
+                                  (*fields.values(), now, int(machine_id)))
+                machine_id = int(machine_id)
+            else:
+                cur = self.conn.execute(
+                    f"INSERT INTO gacha_machines({','.join(fields)}, created_at, updated_at) "
+                    f"VALUES({','.join('?' * len(fields))},?,?)", (*fields.values(), now, now))
+                machine_id = cur.lastrowid
+            live = {(r["item_code"] or "").casefold(): r["stock"] for r in self.gacha_prizes(machine_id)}
+            self.conn.execute("DELETE FROM gacha_prizes WHERE machine_id=?", (machine_id,))
+            self.conn.execute("DELETE FROM gacha_tiers WHERE machine_id=?", (machine_id,))
+            for t in tiers:
+                tier_id = self.conn.execute(
+                    "INSERT INTO gacha_tiers(machine_id, tier, name, colour, rate_bps, dup_crumbs) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (machine_id, int(t["tier"]), t["name"], t["colour"], int(t["rate_bps"]),
+                     int(t["dup_crumbs"]))).lastrowid
+                for p in t["prizes"]:
+                    stock = int(p["stock"])
+                    loaded = p.get("stock_loaded")
+                    key = (p["item_code"] or "").casefold()
+                    if loaded is not None and int(loaded) == stock and key in live:
+                        stock = live[key]
+                    self.conn.execute(
+                        "INSERT INTO gacha_prizes(machine_id, tier_id, item_code, weight, stock) VALUES(?,?,?,?,?)",
+                        (machine_id, tier_id, p["item_code"], int(p["weight"]), stock))
+        return machine_id
+
+    def gacha_delete(self, machine_id) -> bool:
+        """ลบตู้ + ชั้น + ของในตู้ · ประวัติการสุ่ม (gacha_rolls) เก็บไว้ ไม่ลบตาม"""
+        with self.conn:
+            self.conn.execute("DELETE FROM gacha_prizes WHERE machine_id=?", (int(machine_id),))
+            self.conn.execute("DELETE FROM gacha_tiers WHERE machine_id=?", (int(machine_id),))
+            self.conn.execute("DELETE FROM gacha_pity WHERE machine_id=?", (int(machine_id),))
+            return self.conn.execute("DELETE FROM gacha_machines WHERE id=?", (int(machine_id),)).rowcount > 0
+
+    def gacha_set_status(self, machine_id, status: str) -> bool:
+        with self.conn:
+            return self.conn.execute("UPDATE gacha_machines SET status=?, updated_at=? WHERE id=?",
+                                     (status, self._now(), int(machine_id))).rowcount > 0
+
+    def gacha_pity(self, discord_id, machine_id):
+        row = self.conn.execute("SELECT * FROM gacha_pity WHERE discord_id=? AND machine_id=?",
+                                (int(discord_id), int(machine_id))).fetchone()
+        return dict(row) if row else {"since_soft": 0, "since_hard": 0, "total": 0}
+
+    def gacha_rolls(self, discord_id, machine_id=None, limit=12):
+        q = "SELECT * FROM gacha_rolls WHERE discord_id=?"
+        args = [int(discord_id)]
+        if machine_id:
+            q += " AND machine_id=?"
+            args.append(int(machine_id))
+        return self.conn.execute(q + " ORDER BY id DESC LIMIT ?", (*args, int(limit))).fetchall()
+
+    def gacha_batch(self, discord_id, batch: str, machine_id=None):
+        """ทุกครั้งในชุดเดียว (เรียงตามที่หมุน) — ใช้ตอบผลซ้ำตอนเน็ตหลุดกดใหม่
+        ใส่ machine_id ด้วยเพื่อไม่ให้ชุดที่ใช้รหัสซ้ำข้ามตู้ตอบผลของตู้อื่น"""
+        q = "SELECT * FROM gacha_rolls WHERE discord_id=? AND batch=?"
+        args = [int(discord_id), str(batch)]
+        if machine_id:
+            q += " AND machine_id=?"
+            args.append(int(machine_id))
+        return self.conn.execute(q + " ORDER BY id", args).fetchall()
+
+    def gacha_stats(self, machine_id) -> dict:
+        """สถิติของตู้สำหรับหน้าแอดมิน: หมุนไปกี่ครั้ง ชั้นไหนออกไปเท่าไหร่ จ่ายเศษคุกกี้ไปเท่าไหร่"""
+        mid = int(machine_id)
+        total = self.conn.execute("SELECT COUNT(*) FROM gacha_rolls WHERE machine_id=?", (mid,)).fetchone()[0]
+        rows = self.conn.execute("SELECT tier, COUNT(*) n, SUM(dup) dups FROM gacha_rolls WHERE machine_id=? "
+                                 "GROUP BY tier ORDER BY tier", (mid,)).fetchall()
+        spent = self.conn.execute("SELECT COALESCE(SUM(cost),0) FROM gacha_rolls WHERE machine_id=?",
+                                  (mid,)).fetchone()[0]
+        crumbs = self.conn.execute("SELECT COALESCE(SUM(crumbs),0) FROM gacha_rolls WHERE machine_id=?",
+                                   (mid,)).fetchone()[0]
+        people = self.conn.execute("SELECT COUNT(DISTINCT discord_id) FROM gacha_rolls WHERE machine_id=?",
+                                   (mid,)).fetchone()[0]
+        return {"total": int(total), "spent": int(spent), "crumbs": int(crumbs), "people": int(people),
+                "tiers": {int(r["tier"]): {"n": int(r["n"]), "dups": int(r["dups"] or 0)} for r in rows}}
+
+    def gacha_pool(self, machine_id, now: datetime) -> dict:
+        """ของที่ออกได้ตอนนี้ แยกตามชั้น — ของที่หายไปจากร้านหรือถูกปิดจะไม่ออก
+        {เลขชั้น: [{prize_id, code, name, ckx, weight, stock}]}"""
+        tiers = {t["id"]: int(t["tier"]) for t in self.gacha_tiers(machine_id)}
+        pool: dict = {}
+        for p in self.gacha_prizes(machine_id):
+            tier = tiers.get(p["tier_id"])
+            if tier is None or p["stock"] == 0:
+                continue
+            item = self.shop_get(p["item_code"])
+            if item is None or shop_problem(item, now) is not None:  # ปิด / ยังไม่เปิด / หมดเวลา / หมดสต็อกร้าน
+                continue
+            pool.setdefault(tier, []).append(
+                {"prize_id": p["id"], "code": item["code"], "name": item["name"], "ckx": item["ckx"] or "",
+                 "weight": int(p["weight"]), "stock": int(p["stock"])})
+        return pool
+
+    def gacha_spin(self, discord_id, machine_id, n: int, batch: str, ingame: str, now: datetime,
+                   rand, ckx_norm=None):
+        """หมุนทั้งชุดใน transaction เดียว: หักคุกกี้ครั้งเดียว · สุ่มทีละครั้ง · ของใหม่เข้าคิว redemptions ·
+        ของซ้ำกลายเป็นเศษคุกกี้ · บันทึกทุกครั้งลง gacha_rolls แล้ว commit พร้อมกันหมด
+        rand(k) = เลขสุ่ม 0..k-1 (ส่งเข้ามาเพื่อเทสได้) · ckx_norm(ckx, qty) = รหัสส่งของเข้าเกม
+        คืน (ผล, None) หรือ (None, เหตุผล) · เหตุผล "dup" = ชุดนี้หมุนไปแล้ว (เน็ตหลุดกดซ้ำ)"""
+        row = self.gacha_machine(machine_id=machine_id)
+        if row is None:
+            return None, "ไม่มีตู้นี้แล้ว"
+        machine = dict(row)  # gacha.* ใช้ .get() → ต้องเป็น dict ไม่ใช่ sqlite3.Row
+        if machine["status"] != "open":
+            return None, "ตู้นี้ปิดอยู่"
+        tiers = [dict(t) for t in self.gacha_tiers(machine_id)]
+        if not tiers:
+            return None, "ตู้นี้ยังไม่ได้ตั้งชั้นของรางวัล"
+        pool = self.gacha_pool(machine_id, now)
+        if not pool:
+            return None, "ของในตู้นี้หมดชั่วคราว แจ้งแอดมินได้เลย"
+        crumbs_of = {int(t["tier"]): int(t["dup_crumbs"]) for t in tiers}
+        names_of = {int(t["tier"]): t["name"] for t in tiers}
+        cost = gacha.cost_of(machine["price"], n, machine["bulk10_pct"], machine["bulk100_pct"])
+        now_iso = now.isoformat()
+        try:
+            with self.conn:
+                cart_id = self.conn.execute(
+                    "INSERT INTO carts(discord_id, nonce, ingame, created_at) VALUES(?,?,?,?)",
+                    (discord_id, f"g-{batch}", ingame, now_iso)).lastrowid
+                ok, why = self._cookies(discord_id, -cost, "gacha", ref=batch,
+                                        note=f"{machine['name']} × {n}")
+                if not ok:
+                    raise _Rollback("คุกกี้ไม่พอ" if why == "poor" else "dup")
+                pity = self.gacha_pity(discord_id, machine_id)
+                owned = {r[0].casefold() for r in self.conn.execute(
+                    "SELECT DISTINCT code FROM redemptions WHERE discord_id=? AND status != 'refunded'",
+                    (discord_id,))}
+                left = {t: {p["code"].casefold(): p["stock"] for p in ps} for t, ps in pool.items()}
+                rolls, won, crumbs_total = [], {}, 0
+                for _ in range(n):
+                    ready = {t for t, ps in pool.items()
+                             if any(left[t][p["code"].casefold()] != 0 for p in ps)}
+                    if not ready:  # ของหมดกลางชุด → ครั้งที่เหลือคืนเป็นเศษคุกกี้ชั้นต่ำสุด
+                        tier = min(pool)
+                        crumbs = crumbs_of.get(tier, 0)
+                        crumbs_total += crumbs
+                        rolls.append({"tier": tier, "tier_name": names_of.get(tier, ""), "code": "", "name": "",
+                                      "dup": True, "crumbs": crumbs, "why": "empty"})
+                        pity = gacha.pity_after(tier, machine, pity)
+                        continue
+                    tier, why_tier = gacha.pick_tier(tiers, machine, pity, rand, available=ready)
+                    choices = [p for p in pool[tier] if left[tier][p["code"].casefold()] != 0]
+                    prize = gacha.pick_prize(choices, rand)
+                    key = prize["code"].casefold()
+                    dup = key in owned
+                    crumbs = crumbs_of.get(tier, 0) if dup else 0
+                    if dup:
+                        crumbs_total += crumbs
+                    else:
+                        owned.add(key)
+                        won[prize["code"]] = prize
+                        if left[tier][key] > 0:
+                            left[tier][key] -= 1
+                            self.conn.execute("UPDATE gacha_prizes SET stock=stock-1 WHERE id=? AND stock > 0",
+                                              (prize["prize_id"],))
+                    rolls.append({"tier": tier, "tier_name": names_of.get(tier, ""), "code": prize["code"],
+                                  "name": prize["name"], "dup": dup, "crumbs": crumbs, "why": why_tier})
+                    pity = gacha.pity_after(tier, machine, pity, why_tier)
+                rids = []
+                for code, prize in won.items():
+                    rid = self.conn.execute(
+                        "INSERT INTO redemptions(discord_id, code, name, price, qty, ckx, ingame, status, cart_id, "
+                        "src, note, created_at, updated_at) VALUES(?,?,?,0,1,?,?,'queued',?,'gacha',?,?,?)",
+                        (discord_id, code, prize["name"], prize["ckx"], ingame, cart_id,
+                         f"ได้จาก{machine['name']}", now_iso, now_iso)).lastrowid
+                    items = ""
+                    if prize["ckx"] and ckx_norm:
+                        try:
+                            items = ckx_norm(prize["ckx"], 1)
+                        except ValueError:
+                            items = ""  # รหัสในร้านตั้งผิด → ให้แอดมินส่งมือ ดีกว่าทั้งชุดล้ม
+                    if items:
+                        job_id = self.conn.execute(
+                            "INSERT INTO ckx_jobs(kind, ref_id, discord_id, ingame, items, lines_total, created_at, "
+                            "updated_at) VALUES('redeem',?,?,?,?,?,?,?)",
+                            (rid, discord_id, ingame, items, ckx_link.count_lines(items), now_iso,
+                             now_iso)).lastrowid
+                        self.conn.execute("UPDATE redemptions SET job_id=?, status='posting' WHERE id=?",
+                                          (job_id, rid))
+                    else:
+                        self.conn.execute("UPDATE redemptions SET status='manual' WHERE id=?", (rid,))
+                    rids.append(rid)
+                if crumbs_total:
+                    self._cookies(discord_id, crumbs_total, "gacha_dup", ref=batch,
+                                  note=f"เศษคุกกี้จาก{machine['name']}")
+                for i, r in enumerate(rolls):
+                    self.conn.execute(
+                        "INSERT INTO gacha_rolls(discord_id, machine_id, tier, item_code, item_name, dup, crumbs, "
+                        "cost, batch, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (discord_id, machine_id, r["tier"], r["code"], r["name"], int(r["dup"]), r["crumbs"],
+                         cost if i == 0 else 0, batch, now_iso))
+                self.conn.execute(
+                    "INSERT INTO gacha_pity(discord_id, machine_id, since_soft, since_hard, total, updated_at) "
+                    "VALUES(?,?,?,?,?,?) ON CONFLICT(discord_id, machine_id) DO UPDATE SET "
+                    "since_soft=excluded.since_soft, since_hard=excluded.since_hard, total=excluded.total, "
+                    "updated_at=excluded.updated_at",
+                    (discord_id, machine_id, pity["since_soft"], pity["since_hard"], pity["total"], now_iso))
+                self.conn.execute("UPDATE carts SET total=? WHERE id=?", (cost, cart_id))
+                if ingame:
+                    self.conn.execute("UPDATE wallets SET ingame=?, updated_at=? WHERE discord_id=?",
+                                      (ingame, now_iso, discord_id))
+                balance = self.conn.execute("SELECT balance FROM wallets WHERE discord_id=?",
+                                            (discord_id,)).fetchone()[0]
+                return {"cart_id": cart_id, "rids": rids, "cost": cost, "rolls": rolls, "balance": balance,
+                        "crumbs": crumbs_total, "pity": pity, "batch": batch}, None
+        except _Rollback as e:
+            return None, str(e)
+        except sqlite3.IntegrityError:
+            return None, "dup"
 
 
 class _Rollback(Exception):
@@ -5537,7 +5863,8 @@ def web_page_data():
             "invite_url": cfg.invite_url, "discord_url": channel_link(cfg.redeem_channel) or "",
             "footer": f"Cookie Cheetah · อัปเดต {datetime.now(TZ).strftime('%d/%m/%Y %H:%M')}",
             "site": web_site.load(db.setting("web:site")), "site_rev": site_rev(), "spin_url": channel_link(cfg.spin_channel) or "",
-            "support_url": channel_link(cfg.ticket_channel) or "", "donate_on": bool(cfg.donate_enabled and stripe)}
+            "support_url": channel_link(cfg.ticket_channel) or "", "donate_on": bool(cfg.donate_enabled and stripe),
+            "gacha_on": bool(db.gacha_machines(("open", "closed")))}
     return items, meta
 
 
@@ -6884,6 +7211,255 @@ class WebShop:
         spawn(post_order_card(order["id"], title="ยกเลิกแล้ว (จากหน้าเว็บ)"), f"Donate #{order['id']:04d}")
         await mod_log(bot.get_guild(cfg.guild_id), f"❌ <@{uid}> ยกเลิก Donate #{order['id']:04d} บนเว็บ")
         return 200, {"ok": True, "order": donate_brief(db.order_get(order["id"]))}
+
+    # ---------------- ตู้สุ่ม "ตู้คุกกี้" (T-243) ----------------
+    # ของรางวัลเลือกได้เฉพาะของที่อยู่ในร้านอยู่แล้ว (shop_items ที่เปิดอยู่) — บังคับที่ gacha.clean_prizes
+    # ของที่ได้เดินเส้นเดิม: carts -> redemptions -> ckx_jobs (เหมือนแลกของจากร้าน)
+
+    @staticmethod
+    def gacha_enabled() -> bool:
+        """มีตู้ที่ผู้เล่นเห็นได้อย่างน้อย 1 ตู้ไหม (เอาไปโชว์/ซ่อนเมนู)"""
+        return bool(db.gacha_machines(("open", "closed")))
+
+    @staticmethod
+    def _gacha_prize(code: str, now: datetime, owned: set) -> dict:
+        item = db.shop_get(code)
+        if item is None:
+            return {"code": code, "name": code, "image_url": "", "gone": True, "owned": False}
+        return {"code": item["code"], "name": item["name"],
+                "image_url": web_item(item, now)["image_url"], "gone": not item["active"],
+                "owned": item["code"].casefold() in owned}
+
+    @staticmethod
+    def _gacha_tiers(machine_id: int, now: datetime, owned: set) -> list:
+        prizes: dict = {}
+        for p in db.gacha_prizes(machine_id):
+            prizes.setdefault(p["tier_id"], []).append(p)
+        out = []
+        for t in db.gacha_tiers(machine_id):
+            rows = []
+            for p in prizes.get(t["id"], []):
+                d = WebShop._gacha_prize(p["item_code"], now, owned)
+                d.update(weight=int(p["weight"]), stock=int(p["stock"]))
+                rows.append(d)
+            ready = [r for r in rows if not r["gone"] and r["stock"] != 0]
+            out.append({"tier": int(t["tier"]), "name": t["name"], "colour": t["colour"],
+                        "rate_bps": int(t["rate_bps"]), "rate": gacha.rate_text(t["rate_bps"]),
+                        "dup_crumbs": int(t["dup_crumbs"]), "prizes": rows, "out": not ready})
+        return out
+
+    @staticmethod
+    def _owned_codes(uid: int) -> set:
+        if not uid:
+            return set()
+        return {r["code"].casefold() for r in db.conn.execute(
+            "SELECT DISTINCT code FROM redemptions WHERE discord_id=? AND status != 'refunded'", (uid,))}
+
+    @staticmethod
+    def gacha_card(m, now: datetime) -> dict:
+        """ตู้ 1 ใบสำหรับหน้ารวม (ไม่ต้องอ่านของในตู้ทั้งหมด)"""
+        tiers = db.gacha_tiers(m["id"])
+        prizes = db.gacha_prizes(m["id"])
+        return {"id": m["id"], "code": m["code"], "name": m["name"], "blurb": m["blurb"], "colour": m["colour"],
+                "status": m["status"], "status_text": gacha.STATUS_TEXT.get(m["status"], m["status"]),
+                "open": m["status"] == "open", "price": int(m["price"]), "tiers": len(tiers),
+                "prizes": len(prizes), "sort": int(m["sort"]),
+                "top": tiers[-1]["name"] if tiers else "",
+                "hard_at": int(m["hard_at"]), "hard_tier": int(m["hard_tier"]),
+                "soft_every": int(m["soft_every"]), "soft_min_tier": int(m["soft_min_tier"])}
+
+    @staticmethod
+    def gacha_hub(editor: bool = False) -> list:
+        """ตู้ทั้งหมดที่หน้ารวมต้องโชว์ · ตู้ draft เห็นได้เฉพาะคนแก้ร้าน"""
+        now = datetime.now(timezone.utc)
+        rows = db.gacha_machines() if editor else db.gacha_machines(("open", "closed"))
+        return [WebShop.gacha_card(m, now) for m in rows]
+
+    @staticmethod
+    def gacha_view(code: str, uid: int = 0, editor: bool = False) -> Optional[dict]:
+        """ข้อมูลหน้าตู้เดี่ยว — None = ไม่มีตู้นี้ (หรือเป็นตู้ draft ที่คนทั่วไปยังไม่เห็น)"""
+        m = db.gacha_machine(code=code)
+        if m is None or (m["status"] == "draft" and not editor):
+            return None
+        now = datetime.now(timezone.utc)
+        owned = WebShop._owned_codes(uid)
+        tiers = WebShop._gacha_tiers(m["id"], now, owned)
+        machine = dict(m)
+        out = WebShop.gacha_card(m, now)
+        out.update({
+            "tiers": tiers,
+            "prices": gacha.price_rows(machine),
+            "bulk10_pct": int(m["bulk10_pct"]), "bulk100_pct": int(m["bulk100_pct"]),
+            "pity": gacha.pity_view(machine, tiers, db.gacha_pity(uid, m["id"]) if uid else {}),
+            "rolls": [{"tier": int(r["tier"]), "name": r["item_name"] or "", "dup": bool(r["dup"]),
+                       "crumbs": int(r["crumbs"]),
+                       "when": datetime.fromisoformat(r["created_at"]).astimezone(TZ).strftime("%d/%m %H:%M")}
+                      for r in db.gacha_rolls(uid, m["id"], 12)] if uid else [],
+            "needs_name": any(p["ckx"] for ps in db.gacha_pool(m["id"], now).values() for p in ps),
+        })
+        if editor:
+            out["stats"] = db.gacha_stats(m["id"])
+            out["raw"] = {k: machine[k] for k in sorted(db.GACHA_FIELDS)}
+            out["raw"]["id"] = m["id"]
+        return out
+
+    @staticmethod
+    def gacha_pick_list() -> list:
+        """ของในร้านที่เอาเข้าตู้ได้ (ที่เปิดอยู่เท่านั้น) — ส่งให้หน้าแอดมินทำตัวเลือก"""
+        return [{"code": i["code"], "name": i["name"], "price": int(i["price"]),
+                 "category": i["category"] or ""} for i in db.shop_items()]
+
+    async def gacha_spin(self, uid: int, data) -> tuple:
+        """หมุนตู้ — คืน (HTTP status, JSON) · nonce เดิม = ชุดเดิม ไม่หักซ้ำ"""
+        def fail(status, msg, code="bad", **extra):
+            return status, {"ok": False, "error": msg, "code": code, **extra}
+
+        if not isinstance(data, dict):
+            return fail(400, "ข้อมูลไม่ถูกต้อง")
+        nonce = str(data.get("nonce") or "")
+        if not NONCE_RE.fullmatch(nonce):
+            return fail(400, "ข้อมูลไม่ถูกต้อง รีเฟรชหน้าแล้วลองใหม่")
+        n = data.get("n")
+        if isinstance(n, bool) or not isinstance(n, int) or n not in gacha.SPINS:
+            return fail(400, "หมุนได้ 1, 10 หรือ 100 ครั้ง")
+        m = db.gacha_machine(code=str(data.get("machine") or "").strip())
+        if m is None:
+            return fail(404, "ไม่มีตู้นี้แล้ว", "changed")
+        expected = data.get("expected_cost")
+
+        async with cart_lock(uid):
+            old = db.cart_by_nonce(uid, f"g-{nonce}")
+            if old is not None:  # กดซ้ำ / เน็ตหลุดแล้วส่งใหม่ → คืนผลเดิม ไม่หักซ้ำ
+                return await self._gacha_done(uid, m, nonce, replay=True)
+            member = await self.member(uid)
+            if member is None:
+                return fail(401, "บัญชีนี้ไม่ได้อยู่ในเซิฟ Discord แล้ว", "login")
+            ok, why_not = can_redeem(member)
+            if not ok:
+                return fail(403, why_not, "role")
+            m = db.gacha_machine(machine_id=m["id"])  # อ่านสดอีกรอบในล็อก (แอดมินอาจเพิ่งปิดตู้)
+            if m is None or m["status"] != "open":
+                return fail(409, "ตู้นี้ปิดอยู่ตอนนี้", "changed")
+            cost = gacha.cost_of(m["price"], n, m["bulk10_pct"], m["bulk100_pct"])
+            if isinstance(expected, int) and not isinstance(expected, bool) and expected != cost:
+                return fail(409, "ราคาของตู้เพิ่งเปลี่ยน ดูยอดใหม่แล้วกดอีกครั้ง", "changed",
+                            machine=self.gacha_view(m["code"], uid))
+            now = datetime.now(timezone.utc)
+            w = db.wallet_ensure(uid)
+            ingame = str(data.get("ingame") or "").strip() or (w["ingame"] or "")
+            needs_name = any(p["ckx"] for ps in db.gacha_pool(m["id"], now).values() for p in ps)
+            if needs_name and not ckx_link.valid_ingame(ingame):
+                return fail(400, "ใส่ชื่อในเกมที่จะรับของ (ห้ามมี \" | ` และยาวไม่เกิน 40 ตัว)", "ingame")
+            if not ckx_link.valid_ingame(ingame):
+                ingame = ""
+            res, err = db.gacha_spin(uid, m["id"], n, nonce, ingame, now, secrets.randbelow,
+                                     ckx_link.normalize_items)
+            if err == "dup":
+                if db.cart_by_nonce(uid, f"g-{nonce}") is not None:  # กดซ้ำจริง → คืนผลเดิม
+                    return await self._gacha_done(uid, m, nonce, replay=True)
+                return fail(409, "หมุนไม่สำเร็จ ลองใหม่อีกครั้ง", "rejected")
+            if err:
+                return fail(409, err, "rejected", machine=self.gacha_view(m["code"], uid))
+            log.info("เว็บ: %s หมุน %s × %d (%d คุกกี้, ได้ของใหม่ %d ชิ้น)", uid, m["code"], n, res["cost"],
+                     len(res["rids"]))
+            if res["rids"]:
+                spawn(cart_after_checkout(res["cart_id"]), f"ตู้สุ่ม C-{res['cart_id']:04d}")
+            else:  # ได้ซ้ำทั้งชุด → ไม่มีของเข้าคิว แต่ยอดคุกกี้ในกระเป๋าเปลี่ยน
+                spawn(self._gacha_refresh(uid), f"กระเป๋าหลังหมุนตู้ {uid}")
+        return await self._gacha_done(uid, m, nonce)
+
+    @staticmethod
+    async def _gacha_refresh(uid: int):
+        guild = bot.get_guild(cfg.guild_id)
+        if guild is not None:
+            await refresh_wallet(guild, uid)
+
+    async def _gacha_done(self, uid: int, m, batch: str, replay: bool = False) -> tuple:
+        """ผลของชุดนี้ (อ่านจาก gacha_rolls → กดซ้ำได้ผลเดิมเสมอ)"""
+        rolls = db.gacha_batch(uid, batch, m["id"])
+        tiers = {int(t["tier"]): dict(t) for t in db.gacha_tiers(m["id"])}
+        out, now = [], datetime.now(timezone.utc)
+        for r in rolls:
+            t = tiers.get(int(r["tier"]), {})
+            item = db.shop_get(r["item_code"]) if r["item_code"] else None
+            out.append({"tier": int(r["tier"]), "tier_name": t.get("name", ""), "colour": t.get("colour", "c0"),
+                        "name": r["item_name"] or "", "code": r["item_code"] or "", "dup": bool(r["dup"]),
+                        "crumbs": int(r["crumbs"]),
+                        "image_url": web_item(item, now)["image_url"] if item is not None else ""})
+        try:
+            state = await self.me(uid)
+        except Exception as e:  # noqa: BLE001 — คุกกี้ถูกหักไปแล้ว: ยังต้องตอบว่าสำเร็จ
+            log.warning("เว็บ: ดึงยอดหลังหมุนตู้ไม่ได้: %s", e)
+            state = None
+        body = {"ok": True, "rolls": out, "cost": sum(int(r["cost"]) for r in rolls),
+                "crumbs": sum(int(r["crumbs"]) for r in rolls), "state": state,
+                "machine": self.gacha_view(m["code"], uid)}
+        if replay:
+            body["replay"] = True
+        return 200, body
+
+    async def admin_gacha(self, uid: int, data: dict) -> tuple:
+        """สร้าง/แก้/ลบ/เปิด-ปิดตู้ — คนแก้ร้านเท่านั้น"""
+        def fail(status, msg):
+            return status, {"ok": False, "error": msg}
+
+        member = await self._editor(uid)
+        if member is None:
+            return fail(403, "บัญชีนี้แก้ร้านไม่ได้")
+        action = str(data.get("action") or "save")
+        if action not in ("save", "delete", "status"):
+            return fail(400, "คำสั่งไม่ถูกต้อง")
+        mid = data.get("id")
+        mid = int(mid) if isinstance(mid, int) and not isinstance(mid, bool) else 0
+        current = db.gacha_machine(machine_id=mid) if mid else None
+        if mid and current is None:
+            return fail(404, "ไม่พบตู้นี้แล้ว (อาจถูกลบไป) รีเฟรชหน้า")
+        guild = bot.get_guild(cfg.guild_id)
+
+        if action == "delete":
+            if current is None or not db.gacha_delete(current["id"]):
+                return fail(404, "ไม่พบตู้นี้แล้ว")
+            await mod_log(guild, f"🗑️ {member.mention} ลบตู้สุ่ม `{current['code']}` {current['name']}")
+            log.info("เว็บ: %s ลบตู้สุ่ม %s", uid, current["code"])
+            return 200, {"ok": True, "deleted": True}
+
+        if action == "status":
+            status = str(data.get("status") or "")
+            if status not in gacha.STATUSES:
+                return fail(400, "สถานะตู้ไม่ถูกต้อง")
+            if current is None:
+                return fail(404, "ไม่พบตู้นี้แล้ว")
+            if status == "open" and not db.gacha_tiers(current["id"]):
+                return fail(409, "ตั้งชั้นของรางวัลให้ครบก่อนเปิดตู้")
+            db.gacha_set_status(current["id"], status)
+            await mod_log(guild, f"🎰 {member.mention} ตั้งตู้สุ่ม `{current['code']}` เป็น "
+                                 f"{gacha.STATUS_TEXT.get(status, status)}")
+            return 200, {"ok": True, "code": current["code"], "status": status}
+
+        try:
+            machine = gacha.clean_machine(data.get("machine") or {})
+            tiers = gacha.clean_tiers(data.get("tiers"), {i["code"].casefold() for i in db.shop_items()})
+            gacha.check_machine(machine, tiers)
+        except gacha.Bad as e:
+            return fail(400, str(e))
+        clash = db.gacha_machine(code=machine["code"])
+        if clash is not None and (current is None or clash["id"] != current["id"]):
+            return fail(409, f"รหัสตู้ {machine['code']} มีตู้อื่นใช้อยู่แล้ว")
+        if machine["status"] == "open":
+            now = datetime.now(timezone.utc)
+            missing = [p["item_code"] for t in tiers for p in t["prizes"]
+                       if shop_problem(db.shop_get(p["item_code"]), now) is not None]
+            if missing:
+                return fail(409, "ของพวกนี้แลกไม่ได้ตอนนี้ (ปิด/หมด/หมดเวลา) เอาออกหรือแก้ในร้านก่อนเปิดตู้: "
+                                 + ", ".join(sorted(set(missing))[:6]))
+        machine_id = db.gacha_save(machine, tiers, current["id"] if current else None)
+        await mod_log(guild, f"🎰 {member.mention} {'แก้' if current else 'สร้าง'}ตู้สุ่มผ่านเว็บ "
+                             f"`{machine['code']}` {trunc(machine['name'], 60)} · "
+                             f"{len(tiers)} ชั้น · {sum(len(t['prizes']) for t in tiers)} ชิ้น · "
+                             f"{fmt_cookies(machine['price'])}/ครั้ง · "
+                             f"{gacha.STATUS_TEXT.get(machine['status'], machine['status'])}")
+        log.info("เว็บ: %s %sตู้สุ่ม %s", uid, "แก้" if current else "สร้าง", machine["code"])
+        return 200, {"ok": True, "code": machine["code"], "id": machine_id}
 
 
 web_shop = WebShop()

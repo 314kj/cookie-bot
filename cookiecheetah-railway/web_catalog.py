@@ -6,6 +6,10 @@ GET  /auth/callback  Discord ส่งกลับมา → เช็คว่�
 GET  /logout
 GET  /api/me         ยอดคุกกี้ · แลกได้กี่ชิ้นต่อของ · ประวัติล่าสุด
 POST /api/checkout   แลกทั้งตะกร้า (ผ่านทุกชิ้นหรือไม่ได้สักชิ้น)
+GET  /gacha          หน้ารวมตู้สุ่ม "ตู้คุกกี้" (ตู้ draft เห็นเฉพาะคนแก้ร้าน)
+GET  /gacha/<รหัสตู้> หน้าตู้เดี่ยว: ปุ่มหมุน 1/10/100 · แถบการันตี · ตารางอัตราเต็ม · ประวัติ
+POST /api/gacha/spin หมุนตู้ (nonce เดิม = ชุดเดิม ไม่หักซ้ำ)
+POST /api/admin/gacha สร้าง/แก้/ลบ/เปิด-ปิดตู้ — คนแก้ร้านเท่านั้น
 POST /api/admin/item         เพิ่ม/แก้ของ (multipart + รูป) — คนแก้ร้านเท่านั้น
 POST /api/admin/item/delete  ลบของ — คนแก้ร้านเท่านั้น
 POST /api/admin/shop/clear   ล้างร้านทีเดียว (ซ่อนทุกชิ้น) / เปิดกลับ — คนแก้ร้านเท่านั้น
@@ -36,7 +40,10 @@ backend ต้องมี: login_enabled() client_id() client_secret redirect_u
                shop_cleared() async admin_shop_clear(uid, data)
                donate_enabled() donate_catalog() donate_meta() donate_orders(uid)
                async donate_checkout/donate_pay/donate_check/donate_cancel(uid, data)
-หน้าตา (HTML/CSS/JS) อยู่ใน web_ui.py
+               gacha_hub(editor) gacha_view(code, uid, editor) gacha_pick_list()
+               async gacha_spin(uid, data) async admin_gacha(uid, data)
+               (page_meta() มี gacha_on บอกเมนูว่ามีตู้ให้ผู้เล่นเห็นไหม)
+หน้าตา (HTML/CSS/JS) อยู่ใน web_ui.py · หน้าตู้สุ่มอยู่ใน web_gacha.py
 """
 import asyncio
 import base64
@@ -53,6 +60,7 @@ from urllib.parse import urlencode
 from aiohttp import web
 
 from web_donate import render_donate, render_donate_classic
+from web_gacha import render_hub, render_machine
 from web_season import render_season
 from web_ui import render_page
 
@@ -77,7 +85,15 @@ SESSION_COOKIE = "cc_sess"
 OAUTH_COOKIE = "cc_oauth"
 SESSION_DAYS = 7
 AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
-NEXT_PAGES = ("/", "/donate", "/season")  # ล็อกอินเสร็จกลับหน้าเดิม (เฉพาะหน้าในนี้ กันพาไปเว็บอื่น)
+NEXT_PAGES = ("/", "/donate", "/season", "/gacha")  # ล็อกอินเสร็จกลับหน้าเดิม (เฉพาะหน้าในนี้ กันพาไปเว็บอื่น)
+GACHA_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-]{1,23}$")
+NEXT_GACHA_RE = re.compile(r"^/gacha/[A-Za-z0-9][A-Za-z0-9_\-]{1,23}$")
+
+
+def safe_next(path: str) -> str:
+    """หน้าที่ให้กลับไปหลังล็อกอิน — เฉพาะหน้าในเว็บนี้ (กันพาไปเว็บอื่น)"""
+    path = str(path or "")
+    return path if path in NEXT_PAGES or NEXT_GACHA_RE.fullmatch(path) else "/"
 LOGIN_NOTICE = {
     "denied": "ยกเลิกการล็อกอินแล้ว",
     "failed": "ล็อกอินไม่สำเร็จ ลองใหม่อีกครั้ง",
@@ -218,6 +234,59 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
                              founder=backend.founder_state())
         return html_page(page, nonce, drop)
 
+    async def gacha_hub_page(request):
+        sess, user, notice, drop = await current_user(request)
+        nonce = secrets.token_urlsafe(12)
+        editor = bool(user and user.get("editor"))
+        meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        page = render_hub(backend.gacha_hub(editor), meta, user=user, csrf=sess["c"] if user else "",
+                          login=backend.login_enabled(), notice=notice, nonce=nonce, editor=editor,
+                          picks=backend.gacha_pick_list() if editor else None)
+        return html_page(page, nonce, drop)
+
+    async def gacha_machine_page(request):
+        code = request.match_info["code"]
+        if not GACHA_CODE_RE.fullmatch(code):
+            raise web.HTTPNotFound()
+        sess, user, notice, drop = await current_user(request)
+        editor = bool(user and user.get("editor"))
+        m = backend.gacha_view(code, int(user["id"]) if user else 0, editor)
+        if m is None:
+            return redirect("/gacha")
+        nonce = secrets.token_urlsafe(12)
+        meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        page = render_machine(m, meta, user=user, csrf=sess["c"] if user else "",
+                              login=backend.login_enabled(), notice=notice, nonce=nonce, editor=editor,
+                              picks=backend.gacha_pick_list() if editor else None)
+        return html_page(page, nonce, drop)
+
+    async def gacha_spin(request):
+        sess, bad = guard(request)
+        if bad:
+            return bad
+        data = await read_json(request)
+        if data is None:
+            return no_store(web.json_response({"ok": False, "error": "bad request"}, status=400))
+        try:
+            status, body = await backend.gacha_spin(int(sess["u"]), data)
+        except Exception:  # noqa: BLE001 — ไม่รู้ว่าหมุนไปแล้วหรือยัง → กดใหม่ด้วย nonce เดิม (ไม่หักซ้ำ)
+            log.exception("หมุนตู้สุ่มพัง")
+            status, body = 503, {"ok": False, "code": "retry",
+                                 "error": "ระบบสะดุดชั่วคราว กดอีกครั้ง (ไม่โดนหักซ้ำ)"}
+        resp = no_store(web.json_response(body, status=status))
+        if status == 401:
+            resp.del_cookie(SESSION_COOKIE, path="/")
+        return resp
+
+    async def admin_gacha(request):
+        sess, bad = guard(request)
+        if bad:
+            return bad
+        data = await read_json(request)
+        if data is None:
+            return no_store(web.json_response({"ok": False, "error": "bad request"}, status=400))
+        return await run_admin(backend.admin_gacha(int(sess["u"]), data))
+
     async def admin_season(request):
         sess, bad = guard(request)
         if bad:
@@ -243,7 +312,7 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         resp = redirect(url)
         back = request.query.get("next", "/")
         resp.set_cookie(OAUTH_COOKIE, sign(backend.secret(), {"t": "o", "s": state, "exp": time.time() + 600,
-                                                              "n": back if back in NEXT_PAGES else "/"}),
+                                                              "n": safe_next(back)}),
                         **cookie_opts(600))
         return resp
 
@@ -254,7 +323,7 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         saved = unsign(backend.secret(), request.cookies.get(OAUTH_COOKIE, ""), "o")
         if not saved or not q.get("state") or not same(saved.get("s", ""), q["state"]):
             return redirect("/?login=failed")
-        back = saved.get("n") if saved.get("n") in NEXT_PAGES else "/"
+        back = safe_next(saved.get("n"))
         if q.get("error") or not q.get("code"):
             return redirect(back + "?login=denied")
         try:
@@ -521,6 +590,10 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     app.router.add_post("/api/admin/site", admin_site)
     app.router.add_post("/api/admin/donate-item", admin_donate_item)
     app.router.add_post("/api/admin/donate-item/delete", admin_donate_delete)
+    app.router.add_get("/gacha", gacha_hub_page)
+    app.router.add_get("/gacha/{code}", gacha_machine_page)
+    app.router.add_post("/api/gacha/spin", gacha_spin)
+    app.router.add_post("/api/admin/gacha", admin_gacha)
     app.router.add_get("/season", season_page)
     app.router.add_post("/api/admin/season", admin_season)
     app.router.add_get("/api/season", api_season)
