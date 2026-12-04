@@ -766,7 +766,7 @@ def _day_hero(on: bool, sn: dict, bar: dict, e) -> str:
             f"<div>{gauge}</div></div></div></section>")
 
 
-def _day_give(catalog: dict, items: list, cuts, on: bool, fee_bps: int, bar: dict, me: dict, user,
+def _day_give(catalog: dict, cuts, on: bool, fee_bps: int, bar: dict, me: dict, user,
               login: bool, enabled: bool, orders: list, e) -> tuple:
     """ฉากที่ 2 (ขั้นตอนที่ 1): เลือกยอดที่ไหว — ยอดสำเร็จรูป 4 ปุ่ม (radio+CSS) + ช่องกรอกเอง (JS ช่วยคิดสด)
 
@@ -845,32 +845,6 @@ def _day_give(catalog: dict, items: list, cuts, on: bool, fee_bps: int, bar: dic
                  if on and left > 0 else "")
     recv = f"<div class='recv'><dl>{''.join(recv_rows)}</dl>{recv_line}</div>" if recv_rows else ""
 
-    # ---- ของที่คนดูแลเซิฟตั้งไว้ (ใช้ทางจ่ายเงินเดิมทั้งหมด)
-    need_name = any(i.get("ckx") for i in items)
-    cards = []
-    for i in items:
-        bits = []
-        if i.get("cookies"):
-            bits.append(f"ได้ {int(i['cookies']):,} แต้มคุกกี้")
-        if i.get("ckx"):
-            bits.append("ส่งเข้าเกมให้เอง")
-        elif not i.get("cookies"):
-            bits.append("คนดูแลเซิฟส่งให้")
-        desc = e(i.get("description") or "")
-        buy = (f"<button class='btn btn--sm' type='button' data-js hidden data-buy='{e(i['code'])}' "
-               f"data-price='{int(i['price'])}' data-need='{1 if i.get('ckx') else 0}'>เลือกอันนี้</button>"
-               if user and enabled else "")
-        cards.append(f"<article class='it'><h3>{e(i.get('name') or '')}</h3>"
-                     + (f"<p>{desc}</p>" if desc else "")
-                     + f"<p>{' · '.join(bits)}</p><span class='pr'>{baht(i.get('price'))}</span>{buy}</article>")
-    ing = ""
-    if cards and need_name and user:
-        ing = ("<p class='ing'><label for='ingame'>ชื่อในเกมที่จะรับของ (ชื่อที่ใช้ล็อกอินเข้าเซิฟ)</label>"
-               f"<input id='ingame' maxlength='40' autocomplete='off' spellcheck='false' "
-               f"value='{e(user.get('ingame') or '')}'></p>")
-    shop = (f"<h3 style='margin-top:var(--s-xl)'>หรือเลือกของที่ตั้งไว้ให้</h3>"
-            f"<div class='items'>{''.join(cards)}</div>{ing}" if cards else "")
-
     # ---- รายการของฉัน (เรนเดอร์จากเซิฟ ปิด JS ก็เห็นสถานะ)
     mine = ""
     if user and orders:
@@ -903,7 +877,7 @@ def _day_give(catalog: dict, items: list, cuts, on: bool, fee_bps: int, bar: dic
                 f"<p class='scene__lede'>{fee_text}</p>"
                 f"<div class='give'><div><div class='picks'>{''.join(labels)}</div>{own}{act}"
                 "<p class='msg' id='msg' hidden role='status'></p></div>"
-                f"{recv}</div>{shop}{mine}</div></section>")
+                f"{recv}</div>{mine}</div></section>")
     return html_out, "".join(gauge_css), radios
 
 
@@ -1050,12 +1024,6 @@ if(payBtn)payBtn.addEventListener('click',()=>{
  if(b*100<S.min){msg('ขั้นต่ำ '+baht(S.min)+' ต่อรอบ',1);return;}
  if(S.topup_max&&b>S.topup_max){msg('สูงสุด ฿'+fmt(S.topup_max)+' ต่อรอบ',1);return;}
  send(payBtn,'topup:'+b,()=>({nonce:uuid(),ingame:'',topup:b,expected_total:b*100,items:[]}),'กำลังสร้างบิล…');});
-$$('[data-buy]').forEach(btn=>btn.addEventListener('click',()=>{
- const code=btn.dataset.buy,price=+btn.dataset.price||0,need=btn.dataset.need==='1';
- const inp=$('#ingame');const name=inp?inp.value.trim():'';
- if(need&&!name){msg('ใส่ชื่อในเกมก่อนนะ (ชื่อที่ใช้ล็อกอินเข้าเซิฟ)',1);if(inp)inp.focus();return;}
- send(btn,'item:'+code+':'+name,()=>({nonce:uuid(),ingame:name,topup:0,expected_total:price,
-  items:[{code:code,qty:1}]}),'กำลังสร้างบิล…');}));
 async function act(btn,url,id,label){if(busy)return;busy=true;const old=btn.textContent;
  btn.disabled=true;btn.textContent=label;msg('');
  const r=await post(url,{id:id});busy=false;btn.disabled=false;btn.textContent=old;
@@ -1064,7 +1032,7 @@ async function act(btn,url,id,label){if(busy)return;busy=true;const old=btn.text
  msg((r.d&&r.d.error)||'ทำไม่สำเร็จ ลองใหม่อีกครั้ง',1);}
 $$('[data-pay]').forEach(b=>b.addEventListener('click',async()=>{if(busy)return;busy=true;
  const old=b.textContent;b.disabled=true;b.textContent='กำลังสร้างบิล…';msg('');
- const inp=$('#ingame');const body={id:+b.dataset.pay};if(inp&&inp.value.trim())body.ingame=inp.value.trim();
+ const body={id:+b.dataset.pay};  // ชื่อในเกมใช้ของที่เก็บไว้ในออเดอร์ (หน้านี้ไม่มีช่องกรอกแล้ว)
  const r=await post('/api/donate/pay',body);busy=false;b.disabled=false;b.textContent=old;
  if(r.kind==='reload')return;
  if(r.kind==='ok'){if(safe(r.d.pay_url)){b.disabled=true;location.href=r.d.pay_url;return;}location.reload();return;}
@@ -1106,11 +1074,10 @@ def render_donate(catalog: dict, meta: dict, user: dict = None, csrf: str = "", 
     cuts = list(sn.get("tiers") or DEFAULT_TIERS)
     names = list(sn.get("tier_names") or TIER_DEFS)
     fee_bps = int(sn.get("fee_bps") or 0) if on else DEFAULT_FEE_BPS
-    items = [i for i in (catalog.get("items") or []) if i.get("active", True)]
     my_tier = int(me.get("tier") or 0) if me.get("on") else 0
     editor = bool(user and user.get("editor") and admin_items is not None)
 
-    give, gauge_css, radios = _day_give(catalog, items, cuts, on, fee_bps, bar, me, user, login,
+    give, gauge_css, radios = _day_give(catalog, cuts, on, fee_bps, bar, me, user, login,
                                         enabled, orders, e)
     head_notice = ""
     if notice or meta.get("notice"):
