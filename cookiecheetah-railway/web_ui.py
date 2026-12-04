@@ -12,6 +12,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import web_art
+import web_i18n
 import web_pixel
 import web_site
 from urllib.parse import quote
@@ -577,6 +578,10 @@ def sidebar(site: dict, meta: dict, user, active: str, cats: list, editor: bool)
                     "ติดต่อแอดมิน</a>")
     if user:  # มือถือ: ปุ่มออกจากระบบย้ายมาอยู่ในเมนู (แถบบนแคบ)
         foot.append(f"<a class='help mob-only' href='/logout'>{px('logout', 24)}ออกจากระบบ ({e(user.get('name') or '')})</a>")
+    foot.append("<div class='px-side' aria-hidden='true'>"
+                + "".join(web_pixel.px_art(n, "px-side-i")
+                          for n in ("px-cookie-happy", "px-cat", "px-coin", "px-spark"))
+                + "</div>")
     foot.append(f"<small>{e(meta.get('footer') or '')}</small>")
     out.append(f"<div class='sfoot'>{''.join(foot)}</div>")
     return (f"<aside class='side' id='side' aria-label='เมนูหลัก'>{''.join(out)}</aside>"
@@ -618,8 +623,7 @@ def topbar(user, meta: dict, login: bool, active: str, editor: bool = False, car
         "<input type='radio' name='ckTheme' id='th-light' checked><label for='th-light'>"
         "สว่าง</label>"
         "<input type='radio' name='ckTheme' id='th-dark'><label for='th-dark'>"
-        "มืด</label></form>"
-        )
+        "มืด</label></form>" + web_i18n.SWITCH)
     if editor:
         parts.append(f"<button class='round' id='editToggle' type='button' aria-pressed='false' title='โหมดแก้ไขหน้าเว็บ' "
                      f"aria-label='โหมดแก้ไขหน้าเว็บ'>{px('edit', 24)}</button>")
@@ -785,7 +789,7 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
         dialogs = dialogs + SITE_DIALOG
     script_attr = f" nonce='{e(nonce)}'" if nonce else ""
     content_cls = "content" if rail else "content norail"
-    return (
+    doc = (
         head_html(title, nonce)
         + f"<style>{CSS}{extra_css}{web_site.theme_css(site['theme'])}</style></head>"
         f"<body class='{e(body_cls)}'>{deco_html}<div class='frame'>"
@@ -801,6 +805,8 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
         f"<script{script_attr}>{SHELL_JS}</script><script{script_attr}>{page_js}</script>"
         + (f"<script{script_attr}>{SITE_JS}</script>" if editor else "")
         + "</body></html>")
+    return web_i18n.bilingual(doc)
+
 
 
 def cat_cover(c: dict, big: bool = False) -> str:
@@ -988,7 +994,8 @@ def render_page(items: list, meta: dict, user: dict = None, csrf: str = "", logi
         f"<button class='type' type='button' data-type='hot' aria-pressed='false'>{px('clock', 24)}ใกล้หมดเวลา</button></div></section>")
     all_title = "<span class='homeonly'>ของทั้งหมด</span><span class='catonly'>เลือกสินค้าที่ต้องการ</span>"
     main = (f"<div class='homeonly'>{hero}{tiles_html(site, meta, user, editor)}</div>{cathead}{cat_sec}{feat_sec}"
-            f"<section aria-labelledby='allT'>" + sech("ALL ITEMS", all_title, "allT", sid="all")
+            + web_pixel.shelf_strip()
+            + f"<section aria-labelledby='allT'>" + sech("ALL ITEMS", all_title, "allT", sid="all")
             + f"{tools}{filters}<div class='resbar'><span id='count'></span><div class='active' id='activeChips'></div></div>"
             f"<div class='grid' id='grid'>{''.join(cards)}</div>{empty}</section>")
 

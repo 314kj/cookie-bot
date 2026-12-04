@@ -7,6 +7,7 @@
 import html
 
 import web_art
+import web_i18n
 import web_pixel
 import web_site
 from season import (DEFAULT_FEE_BPS, DEFAULT_TIERS, TIERS as TIER_DEFS, net_of, next_tier,
@@ -703,7 +704,8 @@ def _day_top(user, login: bool, e, on: bool = False, bar: dict = None) -> str:
             "<div class='modes' role='group' aria-label='โหมดสีของหน้า'>"
             "<label for='m-auto'>ตามเครื่อง</label><label for='m-light'>สว่าง</label>"
             "<label for='m-dark'>มืด</label></div>"
-            "</nav></div></header>")
+            + web_i18n.SWITCH
+            + "</nav></div></header>")
 
 
 def _day_hero(on: bool, sn: dict, bar: dict, e) -> str:
@@ -1145,7 +1147,7 @@ def render_donate(catalog: dict, meta: dict, user: dict = None, csrf: str = "", 
             "พร้อมหลอดซีซันและของตอบแทนตามขั้น")
     # ช่วงความคืบหน้าของฉาก: ฟ้านอกหน้าต่างอ่านจากคลาสที่ <html> (ไม่ใช่ของที่คนกดเลือก)
     sky = ("p12", "p38", "p66", "p100")[stage_of(float(bar.get("pct") or 0) if on else 0.0) - 1]
-    return (_day_head(title, desc, e, sky) + page_css + "</head><body>"
+    doc = (_day_head(title, desc, e, sky) + page_css + "</head><body>"
             + modes + "".join(radios)
             + _day_top(user, login, e, on, bar) + "<main>" + head_notice
             + _day_hero(on, sn, bar, e) + give
@@ -1154,3 +1156,4 @@ def render_donate(catalog: dict, meta: dict, user: dict = None, csrf: str = "", 
             + "</main>" + _day_foot(meta, editor, e)
             + f"<script type='application/json' id='state'>{json_for_html(state)}</script>"
             + f"<script nonce='{e(nonce)}'>{DAY_JS}</script></body></html>")
+    return web_i18n.bilingual(doc)

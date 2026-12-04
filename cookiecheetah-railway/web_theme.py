@@ -615,6 +615,16 @@ box-shadow:inset 0 0 0 2px var(--outline)}
 :root:has(#th-dark:checked){--px-cloth:#D8C8B2;--px-cloth-2:#EDE0CC;--px-orange:#FF7A3D;
 --px-sky-l:#4C7482;--px-sky:#35606E;--px-wall:#3A2A1E;--px-wall-2:#4A3728;--px-floor:#271B13}
 .strip{margin:0 0 4px}
+
+/* ---- แถบชั้นวางของ + สติกเกอร์ท้ายเมนู (ประกอบจากไอคอนพิกเซล ไม่ใช่ภาพเดียว) ---- */
+.px-shelf{margin:0 0 20px;padding:16px 0 0;background:var(--card2);border-radius:var(--r-card);overflow:hidden}
+.px-shelf-row{display:flex;align-items:flex-end;justify-content:space-around;gap:12px;padding:0 16px 8px}
+.px-shelf-i{width:clamp(30px,4.4vw,52px);height:auto;display:block;image-rendering:pixelated}
+.px-shelf::after{content:"";display:block;height:10px;background:var(--px-wood);
+box-shadow:inset 0 -4px 0 var(--px-wood-dark)}
+.px-side{display:flex;justify-content:space-around;gap:8px;padding:12px 4px 4px;opacity:.9}
+.px-side-i{width:28px;height:auto;display:block;image-rendering:pixelated}
+@media (max-width:720px){.px-shelf-row{justify-content:center;flex-wrap:wrap}}
 """
 CSS = CSS + BRAND
 
@@ -943,4 +953,16 @@ background:var(--paper-2);font-size:var(--t-sm)}
 .hero__over{margin-top:var(--s-md)}
 .draw{max-width:none;margin-inline:0}
 .p100 .px-moon{display:none}
+/* ===== สลับไทย / อังกฤษ (CSS ล้วน ปิด JS แล้วยังอ่านไทยได้) ===== */
+.en{display:none}
+:root:has(#lg-en:checked) .th{display:none}
+:root:has(#lg-en:checked) .en{display:inline}
+.seg{display:inline-flex;gap:0;flex-shrink:0;margin-left:var(--s-xs)}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{cursor:pointer;padding:6px 12px;font-weight:700;font-size:var(--t-sm);background:var(--paper-2);
+color:var(--muted);box-shadow:inset 0 0 0 2px var(--line)}
+.seg label:first-of-type{border-radius:999px 0 0 999px}
+.seg label:last-of-type{border-radius:0 999px 999px 0}
+.seg input:checked+label{background:var(--brand);color:var(--brand-ink)}
+.seg input:focus-visible+label{outline:3px solid var(--brand-deep);outline-offset:2px}
 """
