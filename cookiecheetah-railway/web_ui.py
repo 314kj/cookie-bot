@@ -561,9 +561,9 @@ def sidebar(site: dict, meta: dict, user, active: str, cats: list, editor: bool)
     more = []
     if meta.get("donate_on"):
         more.append(f"<a href='/donate' class='{'on' if active == 'donate' else ''}'>{px('heart', 24)}<span>Donate</span></a>")
-    if meta.get("gacha_on"):
+    if meta.get("gacha_on") or editor:  # ยังไม่มีตู้ = คนทั่วไปไม่เห็น แต่คนแก้ร้านต้องเข้าไปสร้างตู้แรกได้
         more.append(f"<a href='/gacha' class='{'on' if active == 'gacha' else ''}'>{px('gift', 24)}"
-                    f"<span>ตู้คุกกี้</span></a>")
+                    f"<span>ตู้คุกกี้</span>{'' if meta.get('gacha_on') else '<small>ยังไม่มีตู้</small>'}</a>")
     if user and active == "shop":
         more.append(f"<a href='#hist'>{px('clock', 24)}<span>ประวัติการแลก</span></a>")
     if user and user.get("wallet_url"):
@@ -620,9 +620,9 @@ def topbar(user, meta: dict, login: bool, active: str, editor: bool = False, car
     if meta.get("donate_on"):
         parts.append(f"<a class='qbtn yl{' on' if active == 'donate' else ''}' href='/donate'>"
                      f"<img class='ck' src='{web_art.COOKIE_FOIL}' width='30' height='30' alt=''><span>Donate</span></a>")
-    if meta.get("gacha_on"):
-        parts.append(f"<a class='qbtn{' on' if active == 'gacha' else ''}' href='/gacha'>{px('gift', 24)}"
-                     f"<span>ตู้คุกกี้</span></a>")
+    if meta.get("gacha_on") or editor:
+        parts.append(f"<a class='qbtn{' on' if active == 'gacha' else ''}{'' if meta.get('gacha_on') else ' adm-only'}' "
+                     f"href='/gacha'>{px('gift', 24)}<span>ตู้คุกกี้</span></a>")
     parts.append("<span class='tsp'></span>")
     parts.append(
         "<form class='seg' aria-label='ธีม'>"

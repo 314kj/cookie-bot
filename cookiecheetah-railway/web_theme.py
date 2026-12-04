@@ -627,10 +627,20 @@ box-shadow:inset 0 -4px 0 var(--px-wood-dark)}
 @media (max-width:720px){.px-shelf-row{justify-content:center;flex-wrap:wrap}}
 
 /* ---- ช่องกรอกยังเป็นสีดำของธีมเดิม (#0D0D12) — ให้เป็นกระดาษตามแบรนด์ (T-243 4 ธ.ค.) ---- */
-.fld input,.fld textarea,.fld select,.hexrow input[type=color],.ing{background:var(--card2);
+.fld input,.fld textarea,.fld select,.hexrow input[type=color],.ing,
+.sel,.range input{background:var(--card2);
 border:2px solid var(--line2);border-radius:12px;color:var(--ink)}
-.fld input::placeholder,.fld textarea::placeholder{color:var(--dim)}
+.fld input::placeholder,.fld textarea::placeholder,.range input::placeholder{color:var(--dim)}
 .fld input:focus,.fld textarea:focus,.fld select:focus{border-color:var(--teal)}
+
+/* ---- ตัวสลับไทย/อังกฤษต้องชนะกฎ display ของกล่องที่ครอบอยู่ (T-249 4 ธ.ค.) ----
+   `.meta span{display:inline-flex}` (0,2,0) ชนะ `.en{display:none}` (0,1,0)
+   ป้ายในการ์ดของเลยขึ้นทั้งไทยและอังกฤษพร้อมกัน · เติม :root ให้เสมอกันแล้วมาทีหลัง = ชนะ */
+:root .en{display:none}
+:root:has(#lg-en:checked) .th{display:none}
+:root:has(#lg-en:checked) .en{display:inline}
+/* ป้ายในการ์ดของเป็นกล่องเรียงไอคอน+ข้อความ ตอนสลับเป็นอังกฤษต้องเรียงแบบเดิม ไม่ใช่ตกบรรทัด */
+:root:has(#lg-en:checked) .meta .en{display:inline-flex}
 """
 CSS = CSS + BRAND
 
