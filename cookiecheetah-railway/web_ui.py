@@ -561,6 +561,9 @@ def sidebar(site: dict, meta: dict, user, active: str, cats: list, editor: bool)
     more = []
     if meta.get("donate_on"):
         more.append(f"<a href='/donate' class='{'on' if active == 'donate' else ''}'>{px('heart', 24)}<span>Donate</span></a>")
+    if meta.get("gallery_on") or editor:
+        more.append(f"<a href='/album' class='{'on' if active == 'album' else ''}'>{px('image', 24)}"
+                    f"<span>สมุดภาพซีซัน</span>{'' if meta.get('gallery_on') else '<small>ยังไม่มี</small>'}</a>")
     if meta.get("gacha_on") or editor:  # ยังไม่มีตู้ = คนทั่วไปไม่เห็น แต่คนแก้ร้านต้องเข้าไปสร้างตู้แรกได้
         more.append(f"<a href='/gacha' class='{'on' if active == 'gacha' else ''}'>{px('gift', 24)}"
                     f"<span>ตู้คุกกี้</span>{'' if meta.get('gacha_on') else '<small>ยังไม่มีตู้</small>'}</a>")
@@ -999,7 +1002,11 @@ def render_page(items: list, meta: dict, user: dict = None, csrf: str = "", logi
         f"<button class='type' type='button' data-type='manual' aria-pressed='false'>{px('user', 24)}แอดมินส่งให้</button>"
         f"<button class='type' type='button' data-type='hot' aria-pressed='false'>{px('clock', 24)}ใกล้หมดเวลา</button></div></section>")
     all_title = "<span class='homeonly'>ของทั้งหมด</span><span class='catonly'>เลือกสินค้าที่ต้องการ</span>"
-    main = (f"<div class='homeonly'>{hero}{tiles_html(site, meta, user, editor)}</div>{cathead}{cat_sec}{feat_sec}"
+    gal = meta.get("gallery_html") or ""   # แถบสมุดภาพซีซัน (T-251) — backend ส่งมาแล้วพร้อมใช้
+    gal_js = meta.get("gallery_js") or ""  # หน้านี้ใช้ JS ของหน้าร้าน ต้องต่อ JS ของแถบเอง
+    gal_css = meta.get("gallery_css") or ""
+    main = (f"<div class='homeonly'>{hero}{tiles_html(site, meta, user, editor)}{gal}</div>"
+            f"{cathead}{cat_sec}{feat_sec}"
             + web_pixel.shelf_strip()
             + f"<section aria-labelledby='allT'>" + sech("ALL ITEMS", all_title, "allT", sid="all")
             + f"{tools}{filters}<div class='resbar'><span id='count'></span><div class='active' id='activeChips'></div></div>"
@@ -1125,6 +1132,7 @@ def render_page(items: list, meta: dict, user: dict = None, csrf: str = "", logi
     extra = [user.get("reason") or "ตอนนี้ยังแลกของไม่ได้"] if user and not user.get("can_redeem") else []
     templates = "".join(f"<template id='cv-{c['tpl']}'>{cat_cover(c, True)}</template>" for c in cats)
     return shell(active="shop", title=title, user=user, meta=meta, login=login, editor=editor, main=main,
-                 rail="".join(rail), cats=cats, state=state, page_js=JS, nonce=nonce,
+                 rail="".join(rail), cats=cats, state=state, page_js=JS + gal_js, nonce=nonce,
                  notice_html=notices(meta, notice, extra), cart_html=cart, dialogs=dialogs, templates=templates,
+                 extra_css=gal_css,
                  clear=state.get("admin", {}).get("clear") if editor else None)

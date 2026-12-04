@@ -755,6 +755,34 @@ class Database:
             );
             CREATE INDEX IF NOT EXISTS idx_groll_user ON gacha_rolls(discord_id, machine_id, id);
             CREATE INDEX IF NOT EXISTS idx_groll_machine ON gacha_rolls(machine_id, id);
+            -- สมุดภาพของแต่ละซีซัน (T-251) · ไฟล์เก็บที่เดียวกับรูปของในร้าน (Volume)
+            CREATE TABLE IF NOT EXISTS gallery_albums(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT NOT NULL UNIQUE COLLATE NOCASE,   -- ใช้ในลิงก์ /album/<code>
+                title TEXT NOT NULL,
+                blurb TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'draft',       -- draft = เห็นเฉพาะแอดมิน · open = ผู้เล่นเห็น
+                sort INTEGER NOT NULL DEFAULT 0,            -- น้อย = อยู่ซ้าย (ซีซันใหม่สุดก่อน)
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS gallery_media(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                album_id INTEGER NOT NULL,
+                file TEXT NOT NULL,                         -- ชื่อไฟล์ใน Volume (เส้นเดียวกับรูปของในร้าน)
+                kind TEXT NOT NULL DEFAULT 'image',         -- image | video
+                caption TEXT NOT NULL DEFAULT '',
+                sort INTEGER NOT NULL DEFAULT 0,
+                hearts INTEGER NOT NULL DEFAULT 0,          -- ยอดรวม (ตัวจริงนับจาก gallery_hearts)
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_gmedia_album ON gallery_media(album_id, sort, id);
+            CREATE TABLE IF NOT EXISTS gallery_hearts(
+                discord_id INTEGER NOT NULL,
+                media_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(discord_id, media_id)           -- กดหัวใจได้คนละครั้งต่อรูป (กดซ้ำ = เอาออก)
+            );
             """
         )
         # ฐานข้อมูลจากเวอร์ชันก่อน: เติมคอลัมน์ที่ยังไม่มี (ข้อมูลเดิมไม่หาย)
@@ -1758,6 +1786,108 @@ class Database:
             q += " AND machine_id=?"
             args.append(int(machine_id))
         return self.conn.execute(q + " ORDER BY id DESC LIMIT ?", (*args, int(limit))).fetchall()
+
+    # --- สมุดภาพซีซัน (T-251) ---------------------------------------------
+    # ไฟล์อยู่ใน Volume เดียวกับรูปของในร้าน · ลบอัลบั้ม/รูป = ผู้เรียกลบไฟล์เอง (drop_item_image)
+
+    def gallery_albums(self, open_only: bool = False):
+        q = "SELECT * FROM gallery_albums" + (" WHERE status='open'" if open_only else "")
+        return self.conn.execute(q + " ORDER BY sort, id").fetchall()
+
+    def gallery_album(self, code=None, album_id=None):
+        if album_id:
+            return self.conn.execute("SELECT * FROM gallery_albums WHERE id=?", (int(album_id),)).fetchone()
+        return self.conn.execute("SELECT * FROM gallery_albums WHERE code=?", ((code or "").strip(),)).fetchone()
+
+    GALLERY_FIELDS = {"code", "title", "blurb", "status", "sort"}
+
+    def gallery_album_save(self, fields: dict, album_id=None) -> int:
+        f = {k: v for k, v in fields.items() if k in self.GALLERY_FIELDS}
+        now = self._now()
+        with self.conn:
+            if album_id:
+                cols = ", ".join(f"{k}=?" for k in f)
+                self.conn.execute(f"UPDATE gallery_albums SET {cols}, updated_at=? WHERE id=?",
+                                  (*f.values(), now, int(album_id)))
+                return int(album_id)
+            cur = self.conn.execute(
+                f"INSERT INTO gallery_albums({','.join(f)}, created_at, updated_at) "
+                f"VALUES({','.join('?' * len(f))},?,?)", (*f.values(), now, now))
+            return cur.lastrowid
+
+    def gallery_album_delete(self, album_id) -> list:
+        """ลบอัลบั้มกับรูปทั้งหมด — คืนรายชื่อไฟล์ที่ผู้เรียกต้องไปลบออกจาก Volume"""
+        with self.conn:
+            files = [r[0] for r in self.conn.execute("SELECT file FROM gallery_media WHERE album_id=?",
+                                                     (int(album_id),))]
+            self.conn.execute("DELETE FROM gallery_hearts WHERE media_id IN "
+                              "(SELECT id FROM gallery_media WHERE album_id=?)", (int(album_id),))
+            self.conn.execute("DELETE FROM gallery_media WHERE album_id=?", (int(album_id),))
+            self.conn.execute("DELETE FROM gallery_albums WHERE id=?", (int(album_id),))
+            return files
+
+    def gallery_media(self, album_id, limit=None):
+        q = "SELECT * FROM gallery_media WHERE album_id=? ORDER BY sort, id"
+        if limit:
+            q += f" LIMIT {int(limit)}"
+        return self.conn.execute(q, (int(album_id),)).fetchall()
+
+    def gallery_media_get(self, media_id):
+        return self.conn.execute("SELECT * FROM gallery_media WHERE id=?", (int(media_id),)).fetchone()
+
+    def gallery_media_add(self, album_id, file: str, kind: str, caption: str = "", sort: int = 0) -> int:
+        with self.conn:
+            return self.conn.execute(
+                "INSERT INTO gallery_media(album_id, file, kind, caption, sort, created_at) VALUES(?,?,?,?,?,?)",
+                (int(album_id), file, kind, caption, int(sort), self._now())).lastrowid
+
+    def gallery_media_update(self, media_id, **fields):
+        sets = {k: v for k, v in fields.items() if k in {"caption", "sort"}}
+        if not sets:
+            return
+        cols = ", ".join(f"{k}=?" for k in sets)
+        with self.conn:
+            self.conn.execute(f"UPDATE gallery_media SET {cols} WHERE id=?", (*sets.values(), int(media_id)))
+
+    def gallery_media_delete(self, media_id) -> Optional[str]:
+        """คืนชื่อไฟล์ที่ต้องลบออกจาก Volume (None = ไม่มีรูปนี้แล้ว)"""
+        with self.conn:
+            row = self.gallery_media_get(media_id)
+            if row is None:
+                return None
+            self.conn.execute("DELETE FROM gallery_hearts WHERE media_id=?", (int(media_id),))
+            self.conn.execute("DELETE FROM gallery_media WHERE id=?", (int(media_id),))
+            return row["file"]
+
+    def gallery_heart(self, discord_id, media_id) -> Optional[dict]:
+        """กดหัวใจ / กดซ้ำเพื่อเอาออก — คืน {"on": bool, "hearts": int} หรือ None ถ้าไม่มีรูปนี้"""
+        with self.conn:
+            row = self.gallery_media_get(media_id)
+            if row is None:
+                return None
+            got = self.conn.execute("SELECT 1 FROM gallery_hearts WHERE discord_id=? AND media_id=?",
+                                    (int(discord_id), int(media_id))).fetchone()
+            if got:
+                self.conn.execute("DELETE FROM gallery_hearts WHERE discord_id=? AND media_id=?",
+                                  (int(discord_id), int(media_id)))
+            else:
+                self.conn.execute("INSERT INTO gallery_hearts(discord_id, media_id, created_at) VALUES(?,?,?)",
+                                  (int(discord_id), int(media_id), self._now()))
+            hearts = self.conn.execute("SELECT COUNT(*) FROM gallery_hearts WHERE media_id=?",
+                                       (int(media_id),)).fetchone()[0]
+            self.conn.execute("UPDATE gallery_media SET hearts=? WHERE id=?", (int(hearts), int(media_id)))
+            return {"on": not got, "hearts": int(hearts)}
+
+    def gallery_hearted(self, discord_id, album_id=None) -> set:
+        """รูปที่คนนี้กดหัวใจไว้แล้ว (ไว้ระบายหัวใจให้ทึบ)"""
+        if not discord_id:
+            return set()
+        q = "SELECT media_id FROM gallery_hearts WHERE discord_id=?"
+        args = [int(discord_id)]
+        if album_id:
+            q += " AND media_id IN (SELECT id FROM gallery_media WHERE album_id=?)"
+            args.append(int(album_id))
+        return {int(r[0]) for r in self.conn.execute(q, args)}
 
     def gacha_batch(self, discord_id, batch: str, machine_id=None):
         """ทุกครั้งในชุดเดียว (เรียงตามที่หมุน) — ใช้ตอบผลซ้ำตอนเน็ตหลุดกดใหม่
@@ -5864,7 +5994,8 @@ def web_page_data():
             "footer": f"Cookie Cheetah · อัปเดต {datetime.now(TZ).strftime('%d/%m/%Y %H:%M')}",
             "site": web_site.load(db.setting("web:site")), "site_rev": site_rev(), "spin_url": channel_link(cfg.spin_channel) or "",
             "support_url": channel_link(cfg.ticket_channel) or "", "donate_on": bool(cfg.donate_enabled and stripe),
-            "gacha_on": bool(db.gacha_machines(("open", "closed")))}
+            "gacha_on": bool(db.gacha_machines(("open", "closed"))),
+            "gallery_on": bool(db.gallery_albums(open_only=True))}
     return items, meta
 
 
@@ -5902,10 +6033,25 @@ def write_item_image(code: str, ext: str, data: bytes) -> str:
 
 
 def drop_item_image(name: str):
-    if name and re.fullmatch(r"[A-Za-z0-9_\-]{1,40}\.(png|jpg|jpeg|webp|gif)", name):
+    if name and re.fullmatch(r"[A-Za-z0-9_\-]{1,40}\.(png|jpg|jpeg|webp|gif|mp4|webm)", name):
         (IMAGES_DIR / name).unlink(missing_ok=True)
 
 
+def sniff_media(data: bytes) -> Optional[tuple]:
+    """ดูจากเนื้อไฟล์จริง ไม่เชื่อนามสกุล — คืน (นามสกุล, 'image'|'video') หรือ None
+    ใช้กับสมุดภาพซีซัน (T-251) ที่รับคลิปได้ด้วย"""
+    ext = sniff_image(data)
+    if ext:
+        return ext, "image"
+    if data[4:8] == b"ftyp":                      # mp4 / m4v / mov ที่เป็นกล่อง ISO
+        return "mp4", "video"
+    if data[:4] == b"\x1a\x45\xdf\xa3":           # webm / matroska
+        return "webm", "video"
+    return None
+
+
+GALLERY_IMAGE_MAX = 8 * 1024 * 1024    # รูปในสมุดภาพซีซัน (เท่ารูปของในร้าน)
+GALLERY_VIDEO_MAX = 20 * 1024 * 1024   # คลิป — กิน Volume เร็วกว่ารูปมาก อย่าให้ใหญ่กว่านี้
 WEB_CART_LINES = 20
 NONCE_RE = re.compile(r"^[A-Za-z0-9_\-.]{8,64}$")
 _cart_locks: dict = {}
@@ -7460,6 +7606,150 @@ class WebShop:
                              f"{gacha.STATUS_TEXT.get(machine['status'], machine['status'])}")
         log.info("เว็บ: %s %sตู้สุ่ม %s", uid, "แก้" if current else "สร้าง", machine["code"])
         return 200, {"ok": True, "code": machine["code"], "id": machine_id}
+
+    # ---------------- สมุดภาพซีซัน (T-251) ----------------
+    # ไฟล์อยู่ใน Volume เดียวกับรูปของในร้าน · เสิร์ฟผ่าน /img/<ไฟล์> เส้นเดิม
+
+    @staticmethod
+    def gallery_on() -> bool:
+        return bool(db.gallery_albums(open_only=True))
+
+    @staticmethod
+    def _media(r, hearted: set) -> dict:
+        return {"id": int(r["id"]), "url": f"/img/{r['file']}", "kind": r["kind"],
+                "caption": r["caption"] or "", "hearts": int(r["hearts"]),
+                "mine": int(r["id"]) in hearted}
+
+    @staticmethod
+    def gallery_strip(uid: int = 0, editor: bool = False, per: int = 6) -> list:
+        """แถบซีซันบนหน้าแรก: อัลบั้มเรียงซ้ายไปขวา + รูปไม่กี่รูปของแต่ละอัลบั้มไว้วนฉาย"""
+        out = []
+        for a in db.gallery_albums(open_only=not editor):
+            shots = [m for m in db.gallery_media(a["id"]) if m["kind"] == "image"][:per]
+            out.append({"code": a["code"], "title": a["title"], "blurb": a["blurb"] or "",
+                        "status": a["status"], "count": len(db.gallery_media(a["id"])),
+                        "shots": [f"/img/{m['file']}" for m in shots]})
+        return out
+
+    @staticmethod
+    def gallery_album(code: str, uid: int = 0, editor: bool = False) -> Optional[dict]:
+        a = db.gallery_album(code=code)
+        if a is None or (a["status"] != "open" and not editor):
+            return None
+        hearted = db.gallery_hearted(uid, a["id"])
+        return {"id": int(a["id"]), "code": a["code"], "title": a["title"], "blurb": a["blurb"] or "",
+                "status": a["status"], "sort": int(a["sort"]),
+                "media": [WebShop._media(m, hearted) for m in db.gallery_media(a["id"])]}
+
+    async def gallery_heart(self, uid: int, data: dict) -> tuple:
+        """กดหัวใจรูป (กดซ้ำ = เอาออก) — คนละครั้งต่อรูป ต้องล็อกอินก่อน"""
+        member = await self.member(uid)
+        if member is None:
+            return 401, {"ok": False, "error": "บัญชีนี้ไม่ได้อยู่ในเซิฟ Discord แล้ว", "code": "login"}
+        mid = data.get("id")
+        if isinstance(mid, bool) or not isinstance(mid, int):
+            return 400, {"ok": False, "error": "ข้อมูลไม่ถูกต้อง"}
+        row = db.gallery_media_get(mid)
+        if row is None:
+            return 404, {"ok": False, "error": "ไม่มีรูปนี้แล้ว"}
+        album = db.gallery_album(album_id=row["album_id"])
+        if album is None or (album["status"] != "open" and not self.is_editor(member)):
+            return 404, {"ok": False, "error": "ไม่มีรูปนี้แล้ว"}
+        out = db.gallery_heart(uid, mid)
+        return 200, {"ok": True, **out, "id": mid}
+
+    async def admin_gallery(self, uid: int, data: dict, blob: Optional[bytes]) -> tuple:
+        """สร้าง/แก้/ลบอัลบั้ม · อัปรูปหรือคลิป · แก้คำบรรยาย · ลบรูป — คนแก้ร้านเท่านั้น"""
+        def fail(status, msg):
+            return status, {"ok": False, "error": msg}
+
+        member = await self._editor(uid)
+        if member is None:
+            return fail(403, "บัญชีนี้แก้ร้านไม่ได้")
+        action = str(data.get("action") or "")
+        if action not in ("album", "album_delete", "upload", "media", "media_delete"):
+            return fail(400, "คำสั่งไม่ถูกต้อง")
+        guild = bot.get_guild(cfg.guild_id)
+
+        def num(key, lo, hi, default=0):
+            raw = str(data.get(key, "")).strip()
+            if not raw:
+                return default
+            try:
+                v = int(raw)
+            except ValueError:
+                raise ValueError(key) from None
+            return max(lo, min(hi, v))
+
+        if action in ("album", "album_delete"):
+            album_id = num("id", 0, 10 ** 9)
+            current = db.gallery_album(album_id=album_id) if album_id else None
+            if album_id and current is None:
+                return fail(404, "ไม่พบอัลบั้มนี้แล้ว รีเฟรชหน้า")
+            if action == "album_delete":
+                if current is None:
+                    return fail(404, "ไม่พบอัลบั้มนี้แล้ว")
+                for name in db.gallery_album_delete(current["id"]):
+                    drop_item_image(name)
+                await mod_log(guild, f"🗑️ {member.mention} ลบสมุดภาพ `{current['code']}` {current['title']}")
+                return 200, {"ok": True, "deleted": True}
+            code = str(data.get("code") or "").strip().lower()
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_\-]{1,23}", code):
+                return fail(400, "รหัสอัลบั้มใช้ a-z 0-9 - _ ยาว 2–24 ตัว")
+            title = trunc(str(data.get("title") or "").strip(), 60)
+            if not title:
+                return fail(400, "ใส่ชื่ออัลบั้ม (เช่น ซีซัน 1)")
+            status = str(data.get("status") or "draft")
+            if status not in ("draft", "open"):
+                return fail(400, "สถานะอัลบั้มไม่ถูกต้อง")
+            clash = db.gallery_album(code=code)
+            if clash is not None and (current is None or clash["id"] != current["id"]):
+                return fail(409, f"รหัส {code} มีอัลบั้มอื่นใช้อยู่แล้ว")
+            try:
+                sort = num("sort", -999, 999)
+            except ValueError:
+                return fail(400, "ลำดับต้องเป็นตัวเลข")
+            new_id = db.gallery_album_save(
+                {"code": code, "title": title, "blurb": trunc(str(data.get("blurb") or "").strip(), 200),
+                 "status": status, "sort": sort}, current["id"] if current else None)
+            await mod_log(guild, f"🖼️ {member.mention} {'แก้' if current else 'สร้าง'}สมุดภาพ `{code}` {title}")
+            return 200, {"ok": True, "code": code, "id": new_id}
+
+        if action == "upload":
+            album_id = num("id", 0, 10 ** 9)
+            album = db.gallery_album(album_id=album_id) if album_id else None
+            if album is None:
+                return fail(404, "ไม่พบอัลบั้มนี้แล้ว")
+            if not blob:
+                return fail(400, "ยังไม่ได้เลือกไฟล์")
+            kind = sniff_media(blob)
+            if kind is None:
+                return fail(400, "ไฟล์ต้องเป็นรูป (png / jpg / webp / gif) หรือคลิป (mp4 / webm)")
+            ext, media_kind = kind
+            cap = GALLERY_VIDEO_MAX if media_kind == "video" else GALLERY_IMAGE_MAX
+            if len(blob) > cap:
+                return fail(413, f"ไฟล์ใหญ่เกิน {cap // (1024 * 1024)} MB")
+            name = write_item_image(f"g{album['code']}", ext, blob)
+            mid = db.gallery_media_add(album["id"], name, media_kind,
+                                       trunc(str(data.get("caption") or "").strip(), 120),
+                                       len(db.gallery_media(album["id"])))
+            log.info("เว็บ: %s อัป%sเข้าสมุดภาพ %s", uid, "คลิป" if media_kind == "video" else "รูป",
+                     album["code"])
+            return 200, {"ok": True, "id": mid, "url": f"/img/{name}", "kind": media_kind,
+                         "code": album["code"]}
+
+        media_id = num("media", 0, 10 ** 9)
+        row = db.gallery_media_get(media_id) if media_id else None
+        if row is None:
+            return fail(404, "ไม่พบรูปนี้แล้ว")
+        if action == "media_delete":
+            name = db.gallery_media_delete(media_id)
+            if name:
+                drop_item_image(name)
+            return 200, {"ok": True, "deleted": True}
+        db.gallery_media_update(media_id, caption=trunc(str(data.get("caption") or "").strip(), 120),
+                                sort=num("sort", -999, 999))
+        return 200, {"ok": True, "id": media_id}
 
 
 web_shop = WebShop()

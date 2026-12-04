@@ -6,6 +6,10 @@ GET  /auth/callback  Discord ส่งกลับมา → เช็คว่�
 GET  /logout
 GET  /api/me         ยอดคุกกี้ · แลกได้กี่ชิ้นต่อของ · ประวัติล่าสุด
 POST /api/checkout   แลกทั้งตะกร้า (ผ่านทุกชิ้นหรือไม่ได้สักชิ้น)
+GET  /album          สมุดภาพซีซัน: รวมอัลบั้ม (คนแก้ร้านสร้างอัลบั้มใหม่ได้ที่นี่)
+GET  /album/<รหัส>   อัลบั้มของซีซันนั้น: ดูภาพเต็ม/คลิป กดหัวใจได้
+POST /api/gallery/heart   กดหัวใจรูป (กดซ้ำ = เอาออก) — ต้องล็อกอิน
+POST /api/admin/gallery   สร้าง/แก้/ลบอัลบั้ม · อัปภาพหรือคลิป · ลบภาพ (multipart) — คนแก้ร้านเท่านั้น
 GET  /gacha          หน้ารวมตู้สุ่ม "ตู้คุกกี้" (ตู้ draft เห็นเฉพาะคนแก้ร้าน)
 GET  /gacha/<รหัสตู้> หน้าตู้เดี่ยว: ปุ่มหมุน 1/10/100 · แถบการันตี · ตารางอัตราเต็ม · ประวัติ
 POST /api/gacha/spin หมุนตู้ (nonce เดิม = ชุดเดิม ไม่หักซ้ำ)
@@ -40,6 +44,8 @@ backend ต้องมี: login_enabled() client_id() client_secret redirect_u
                shop_cleared() async admin_shop_clear(uid, data)
                donate_enabled() donate_catalog() donate_meta() donate_orders(uid)
                async donate_checkout/donate_pay/donate_check/donate_cancel(uid, data)
+               gallery_on() gallery_strip(uid, editor) gallery_album(code, uid, editor)
+               async gallery_heart(uid, data) async admin_gallery(uid, data, blob)
                gacha_hub(editor) gacha_view(code, uid, editor) gacha_pick_list()
                async gacha_spin(uid, data) async admin_gacha(uid, data)
                (page_meta() มี gacha_on บอกเมนูว่ามีตู้ให้ผู้เล่นเห็นไหม)
@@ -61,14 +67,16 @@ from aiohttp import web
 
 from web_donate import render_donate, render_donate_classic
 from web_gacha import render_hub, render_machine
+from web_gallery import STRIP_CSS, STRIP_JS, render_album, render_albums, strip_html
 from web_season import render_season
 from web_ui import render_page
 
 log = logging.getLogger("cookiebot.web")
 
-IMAGE_RE = re.compile(r"^[A-Za-z0-9_\-]{1,40}\.(png|jpe?g|webp|gif)$", re.IGNORECASE)
+IMAGE_RE = re.compile(r"^[A-Za-z0-9_\-]{1,40}\.(png|jpe?g|webp|gif|mp4|webm)$", re.IGNORECASE)
 # บอก Content-Type เอง (python:slim ไม่มี /etc/mime.types → .webp กลายเป็น octet-stream + nosniff = บางเบราว์เซอร์ไม่โชว์รูป)
-IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp",
+               "gif": "image/gif", "mp4": "video/mp4", "webm": "video/webm"}  # คลิปในสมุดภาพซีซัน (T-251)
 
 
 def image_headers(name: str, max_age: int) -> dict:
@@ -76,6 +84,7 @@ def image_headers(name: str, max_age: int) -> dict:
             "Content-Type": IMAGE_TYPES[name.rsplit(".", 1)[1].lower()]}
 STATIC_DIR = Path(__file__).resolve().parent / "assets" / "web"
 MAX_UPLOAD = 9 * 1024 * 1024  # รูปของ ≤ 8 MB + ช่องอื่นในฟอร์ม (เฉพาะ /api/admin/item หลังเช็คว่าเป็นคนแก้ร้าน)
+MAX_GALLERY_UPLOAD = 22 * 1024 * 1024  # คลิป ≤ 20 MB + ช่องอื่นในฟอร์ม (สมุดภาพซีซัน T-251)
 MAX_SITE_UPLOAD = 26 * 1024 * 1024  # ของตกแต่งมีได้ 3 รูป (พื้นหลัง + มุมซ้าย + มุมขวา) รูปละ ≤ 8 MB
 MAX_BODY = 64 * 1024          # ทุก request อื่น
 SITE_IMAGES = ("img", "bg", "art", "left", "right")
@@ -85,9 +94,9 @@ SESSION_COOKIE = "cc_sess"
 OAUTH_COOKIE = "cc_oauth"
 SESSION_DAYS = 7
 AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
-NEXT_PAGES = ("/", "/donate", "/season", "/gacha")  # ล็อกอินเสร็จกลับหน้าเดิม (เฉพาะหน้าในนี้ กันพาไปเว็บอื่น)
+NEXT_PAGES = ("/", "/donate", "/season", "/gacha", "/album")  # ล็อกอินเสร็จกลับหน้าเดิม (เฉพาะหน้าในนี้ กันพาไปเว็บอื่น)
 GACHA_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-]{1,23}$")
-NEXT_GACHA_RE = re.compile(r"^/gacha/[A-Za-z0-9][A-Za-z0-9_\-]{1,23}$")
+NEXT_GACHA_RE = re.compile(r"^/(gacha|album)/[A-Za-z0-9][A-Za-z0-9_\-]{1,23}$")
 
 
 def safe_next(path: str) -> str:
@@ -200,7 +209,11 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         sess, user, notice, drop = await current_user(request)
         nonce = secrets.token_urlsafe(12)
         admin_items = backend.admin_catalog() if user and user.get("editor") else None
-        meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        editor = admin_items is not None
+        gal = strip_html(backend.gallery_strip(int(user["id"]) if user else 0, editor), editor)
+        meta = dict(backend.page_meta(), donate_on=backend.donate_enabled(),
+                    gallery_html=gal, gallery_js=STRIP_JS if gal else "",
+                    gallery_css=STRIP_CSS if gal else "")
         page = render_page(backend.catalog(), meta, user=user, csrf=sess["c"] if user else "",
                            login=backend.login_enabled(), notice=notice, nonce=nonce, admin_items=admin_items,
                            cleared=backend.shop_cleared() if admin_items is not None else None)
@@ -233,6 +246,49 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
                              user=user, csrf=sess["c"], login=backend.login_enabled(), notice=notice, nonce=nonce,
                              founder=backend.founder_state())
         return html_page(page, nonce, drop)
+
+    async def albums_page(request):
+        sess, user, notice, drop = await current_user(request)
+        editor = bool(user and user.get("editor"))
+        nonce = secrets.token_urlsafe(12)
+        meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        page = render_albums(backend.gallery_strip(int(user["id"]) if user else 0, editor), meta, user=user,
+                             csrf=sess["c"] if user else "", login=backend.login_enabled(), notice=notice,
+                             nonce=nonce, editor=editor)
+        return html_page(page, nonce, drop)
+
+    async def album_page(request):
+        code = request.match_info["code"]
+        if not GACHA_CODE_RE.fullmatch(code):
+            raise web.HTTPNotFound()
+        sess, user, notice, drop = await current_user(request)
+        editor = bool(user and user.get("editor"))
+        album = backend.gallery_album(code, int(user["id"]) if user else 0, editor)
+        if album is None:
+            return redirect("/album")
+        nonce = secrets.token_urlsafe(12)
+        meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        page = render_album(album, meta, user=user, csrf=sess["c"] if user else "",
+                            login=backend.login_enabled(), notice=notice, nonce=nonce, editor=editor)
+        return html_page(page, nonce, drop)
+
+    async def gallery_heart(request):
+        sess, bad = guard(request)
+        if bad:
+            return bad
+        data = await read_json(request)
+        if data is None:
+            return no_store(web.json_response({"ok": False, "error": "bad request"}, status=400))
+        return await run_admin(backend.gallery_heart(int(sess["u"]), data))
+
+    async def admin_gallery(request):
+        uid, data, blobs, bad = await editor_form(
+            request, MAX_GALLERY_UPLOAD, ("action", "id", "media", "code", "title", "blurb", "status",
+                                          "sort", "caption"), ("file",),
+            "ไฟล์ใหญ่เกิน (รูปไม่เกิน 8 MB · คลิปไม่เกิน 20 MB)")
+        if bad:
+            return bad
+        return await run_admin(backend.admin_gallery(uid, data, blobs.get("file")))
 
     async def gacha_hub_page(request):
         sess, user, notice, drop = await current_user(request)
@@ -590,6 +646,10 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     app.router.add_post("/api/admin/site", admin_site)
     app.router.add_post("/api/admin/donate-item", admin_donate_item)
     app.router.add_post("/api/admin/donate-item/delete", admin_donate_delete)
+    app.router.add_get("/album", albums_page)
+    app.router.add_get("/album/{code}", album_page)
+    app.router.add_post("/api/gallery/heart", gallery_heart)
+    app.router.add_post("/api/admin/gallery", admin_gallery)
     app.router.add_get("/gacha", gacha_hub_page)
     app.router.add_get("/gacha/{code}", gacha_machine_page)
     app.router.add_post("/api/gacha/spin", gacha_spin)
