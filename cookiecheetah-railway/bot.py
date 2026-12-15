@@ -16,6 +16,7 @@ CookieCheetah Bot — welcome + ticket (private thread) + whitelist + Steam + Do
 """
 
 import asyncio
+import csv
 import hashlib
 import html
 import io
@@ -46,6 +47,8 @@ import member_roles
 import ranking
 import season
 import web_catalog
+import web_report
+import presence as presence_mod
 import web_site
 
 try:
@@ -141,6 +144,23 @@ TICKET_TYPES = {
             Question("code", "รหัสลับที่ซ่อนอยู่ในห้องกฎ", required=True, max_length=100),
         ),
     ),
+    "beta": TicketType(
+        key="beta", label="สมัครเทส Beta", emoji="🧪", prefix="beta", color=0x9B59B6,
+        menu_text="สมัครเข้าโลกเทสก่อนเปิด S2 (บอกสเปคคอมให้ทีมดูด้วย)", modal_title="สมัครเทส Beta",
+        welcome=("{user} ได้รับใบสมัคร Beta แล้ว ทีมจะดูสเปคเครื่องกับช่วงเวลาที่ออนแล้วตอบในห้องนี้ "
+                 "โลกเทสไม่ใช่เซิฟจริง ของที่ได้ไม่ไปต่อ S2"),
+        questions=(
+            Question("steam", "Steam ID หรือลิงก์โปรไฟล์ Steam", required=True, max_length=200,
+                     placeholder="เช่น https://steamcommunity.com/id/xxx หรือ 7656119xxxxxxxxxx"),
+            Question("cpu_gpu", "CPU และการ์ดจอ", required=True, max_length=150,
+                     placeholder="เช่น Ryzen 5 5600 / RTX 3060 (ดูได้ใน Task Manager > Performance)"),
+            Question("ram_disk", "RAM กี่ GB และเกมลง SSD หรือ HDD", required=True, max_length=100,
+                     placeholder="เช่น 16 GB / SSD"),
+            Question("net", "อินเทอร์เน็ต (เจ้าไหน ความเร็ว สายหรือไวไฟ)", required=True, max_length=150,
+                     placeholder="เช่น AIS Fiber 500/500 สายแลน"),
+            Question("online", "ออนช่วงไหน และเคยเล่นม็อดเยอะมั้ย", max_length=200),
+        ),
+    ),
     "donate": TicketType(
         key="donate", label="Donate", emoji="💝", prefix="donate", color=COLOR_DONATE,
         menu_text="สนับสนุนเซิฟ รับของขอบคุณในเกม",
@@ -230,6 +250,9 @@ class Config:
     tier_roles: dict = field(default_factory=dict)  # {ขั้น 1-4: role id} — Pie สร้างยศเองแล้วใส่ ID (T-214)
     whitelist_log: int = 0
     mod_logs: int = 0
+    report_channel: int = 0  # ห้องที่บอทโพสต์เรื่องใหม่จากหน้า /report (ไม่ตั้ง = ใช้ห้อง mod log)
+    report_admin_token: str = ""  # Bearer สำหรับทีมงาน/Claude ดึงเรื่องรอตอบ + ใส่คำตอบ (ไม่ตั้ง = ปิด API นี้)
+    beta_open: bool = False  # BETA_OPEN=1 ตอนเปิดรับสมัครเทส Beta (Pie เปิดเอง ใน Railway)
     donate_log: int = 0
     rules_channel: int = 0
     connect_info_channel: int = 0
@@ -258,6 +281,9 @@ class Config:
     wallet_channel: int = 0        # ห้องที่เก็บกระเป๋าคุกกี้ (private thread) ว่าง = ห้องหมุน
     redeem_channel: int = 0        # ห้องร้านแลกของ
     redeem_log: int = 0            # log การแลกของ (ว่าง = donate-log / mod-logs)
+    presence_channel: int = 0      # ห้องลับที่ฝั่งเซิฟโพสต์ JOIN/LEAVE (ว่าง = ปิดด่านออนไลน์)
+    presence_relay_bot: int = 0    # id บอท/เว็บฮุคที่เชื่อถือ (ว่าง = เชื่อเฉพาะบอท)
+    presence_window_min: int = 15  # ออกจากเซิฟแล้วส่งเรื่องได้ภายในกี่นาที
     ckx_channel: int = 0           # ห้องลับของ Cookie Express relay
     ckx_relay_bot: int = 0         # user ID ของบอท relay (ว่าง = เชื่อทุกคนในห้องนั้นที่ไม่ใช่บอทนี้)
     mod_collection_url: str = "https://steamcommunity.com/sharedfiles/filedetails/?id=3820533354"
@@ -368,6 +394,9 @@ def load_config(env: Mapping[str, str]) -> Config:
         tier_roles=member_roles.load(lambda key: _int(env, key)),
         whitelist_log=_int(env, "WHITELIST_LOG_CHANNEL_ID"),
         mod_logs=_int(env, "MOD_LOG_CHANNEL_ID"),
+        beta_open=_bool(env, "BETA_OPEN", False),
+        report_channel=_int(env, "REPORT_CHANNEL_ID"),
+        report_admin_token=_str(env, "REPORT_ADMIN_TOKEN"),
         donate_log=_int(env, "DONATE_LOG_CHANNEL_ID"),
         rules_channel=_int(env, "RULES_CHANNEL_ID"),
         connect_info_channel=_int(env, "CONNECT_INFO_CHANNEL_ID"),
@@ -395,6 +424,9 @@ def load_config(env: Mapping[str, str]) -> Config:
         wallet_channel=_int(env, "WALLET_CHANNEL_ID") or _int(env, "SPIN_CHANNEL_ID"),
         redeem_channel=_int(env, "REDEEM_CHANNEL_ID"),
         redeem_log=_int(env, "REDEEM_LOG_CHANNEL_ID"),
+        presence_channel=_int(env, "PRESENCE_CHANNEL_ID"),
+        presence_relay_bot=_int(env, "PRESENCE_RELAY_BOT_ID"),
+        presence_window_min=_int(env, "PRESENCE_WINDOW_MIN") or 15,
         ckx_channel=_int(env, "CKX_CHANNEL_ID"),
         ckx_relay_bot=_int(env, "CKX_RELAY_BOT_ID"),
         mod_collection_url=_str(env, "MOD_COLLECTION_URL",
@@ -2668,6 +2700,8 @@ class CookieBot(discord.Client):
         try:
             if cfg.ckx_channel and message.channel.id == cfg.ckx_channel:
                 return await on_ckx_message(message)
+            if cfg.presence_channel and message.channel.id == cfg.presence_channel:
+                return await on_presence_message(message)
             if message.author.bot or not isinstance(message.channel, discord.Thread):
                 return
             ticket = db.by_channel(message.channel.id)
@@ -2907,7 +2941,7 @@ class TicketPanelView(BaseLayout):
     def __init__(self):
         super().__init__(timeout=None)
         menu = "\n".join(f"{t.emoji} **{t.label}** — {t.menu_text}" for t in TICKET_TYPES.values()
-                         if t.key != "donate" or cfg.donate_enabled)
+                         if (t.key != "donate" or cfg.donate_enabled) and (t.key != "beta" or cfg.beta_open))
         btn = ui.Button(style=discord.ButtonStyle.primary, label=TICKET_PANEL_BUTTON, emoji="🎫",
                         custom_id="cc:menu")
         btn.callback = open_menu
@@ -2928,6 +2962,8 @@ class CategoryView(ui.View):
             if t.key == "wl" and has_role(member, cfg.survivor_role) and not is_staff(member):
                 continue
             if t.key == "donate" and not cfg.donate_enabled:
+                continue
+            if t.key == "beta" and not cfg.beta_open:
                 continue
             if t.key in ("bug", "report") and cfg.member_role and not (
                     has_role(member, cfg.member_role) or has_role(member, cfg.survivor_role) or is_staff(member)):
@@ -2971,13 +3007,21 @@ async def start_whitelist(interaction: discord.Interaction):
     await interaction.response.send_modal(TicketModal(TICKET_TYPES["wl"], defaults))
 
 
+def _steam_defaults(member) -> dict:
+    link = db.steam_get(member.id)
+    return {"steam": link["steam_id"]} if link else {}
+
+
 async def start_ticket(interaction: discord.Interaction, key: str):
     existing = db.open_tickets(interaction.user.id, key)
     if len(existing) >= cfg.max_open_per_type:
         return await reply(interaction, f"คุณมี ticket ประเภทนี้เปิดอยู่แล้ว: <#{existing[0]['channel_id']}>")
     t = TICKET_TYPES[key]
+    if key == "beta" and not cfg.beta_open:
+        return await reply(interaction, "ยังไม่เปิดรับสมัคร Beta ตอนนี้")
     if t.questions:
-        return await interaction.response.send_modal(TicketModal(t))
+        return await interaction.response.send_modal(TicketModal(t, _steam_defaults(interaction.user)
+                                                                  if key == "beta" else None))
     # ไม่มีฟอร์ม (แจ้งบั๊ก / ติดต่อแอดมิน) → เปิดห้องเลย แล้วบอทถามต่อในห้อง
     await interaction.response.defer(ephemeral=True, thinking=True)
     async with user_lock(interaction.user.id):
@@ -3038,7 +3082,7 @@ class TicketModal(BaseModal):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
         answers = {k: v.value.strip() for k, v in self.inputs.items()}
-        if self.ttype.key == "wl" and cfg.steam_required:
+        if self.ttype.key in ("wl", "beta") and cfg.steam_required:
             if not await verify_steam_for(interaction, self.ttype, answers):
                 return
         async with user_lock(interaction.user.id):
@@ -4775,7 +4819,7 @@ async def faq_on_typed(message: discord.Message, ticket):
 # ห้องสรุป ticket ของแอดมิน (แก้ข้อความเดิมเรื่อยๆ ไม่ส่งใหม่)
 # =====================================================================
 
-BOARD_ORDER = ("wl", "donate", "bug", "report", "help")
+BOARD_ORDER = ("wl", "beta", "donate", "bug", "report", "help")
 _board = {"dirty": True, "hash": {}, "last": 0.0}
 
 
@@ -5837,6 +5881,35 @@ async def on_ckx_message(message: discord.Message):
         db.set_setting("ckx:last", message.id)
 
 
+presence_store = None  # presence_mod.Presence · สร้างใน start_web
+
+
+async def on_presence_message(message: discord.Message):
+    if message.author.id == bot.user.id or presence_store is None:
+        return
+    if cfg.presence_relay_bot:
+        if message.author.id != cfg.presence_relay_bot:
+            return
+    elif not message.author.bot:  # ไม่ตั้ง PRESENCE_RELAY_BOT_ID → เชื่อเฉพาะบอท/เว็บฮุค คนพิมพ์ปลอมไม่ได้
+        return
+    for kind, name in presence_mod.parse(message.content):
+        presence_store.apply(kind, name, message.created_at)
+    if message.id > int(db.setting("presence:last", "0") or 0):
+        db.set_setting("presence:last", message.id)
+
+
+async def presence_catch_up():
+    """บอทปิดอยู่ (Railway deploy) แล้วมีเหตุการณ์เข้า-ออก → อ่านย้อนหลัง"""
+    guild = bot.get_guild(cfg.guild_id)
+    channel = guild.get_channel(cfg.presence_channel) if guild and cfg.presence_channel else None
+    last = int(db.setting("presence:last", "0") or 0)
+    if channel is None:
+        return
+    after = discord.Object(id=last) if last else datetime.now(timezone.utc) - timedelta(minutes=cfg.presence_window_min * 4)
+    async for message in channel.history(after=after, oldest_first=True, limit=500):
+        await on_presence_message(message)
+
+
 async def ckx_catch_up():
     """บอทปิดอยู่ (เช่น Railway deploy) แล้ว relay ตอบมา → อ่านย้อนหลังต่อจากข้อความล่าสุดที่อ่านแล้ว"""
     guild = bot.get_guild(cfg.guild_id)
@@ -5928,6 +6001,15 @@ async def job_changed(job_id: int):
 
 async def ckx_retry_loop():
     await bot.wait_until_ready()
+    if cfg.presence_channel:
+        for _ in range(12):  # รอเว็บสร้าง presence_store
+            if presence_store is not None:
+                break
+            await asyncio.sleep(5)
+        try:
+            await presence_catch_up()
+        except Exception:  # noqa: BLE001
+            log.exception("อ่านเหตุการณ์เข้า-ออกย้อนหลังไม่สำเร็จ")
     try:
         await ckx_catch_up()
     except Exception:  # noqa: BLE001
@@ -6017,7 +6099,8 @@ def web_page_data():
             "site": web_site.load(db.setting("web:site")), "site_rev": site_rev(), "spin_url": channel_link(cfg.spin_channel) or "",
             "support_url": channel_link(cfg.ticket_channel) or "", "donate_on": bool(cfg.donate_enabled and stripe),
             "gacha_on": bool(db.gacha_machines(("open", "closed"))),
-            "gallery_on": bool(db.gallery_albums(open_only=True))}
+            "gallery_on": bool(db.gallery_albums(open_only=True)),
+            "beta_on": bool(cfg.beta_open)}
     return items, meta
 
 
@@ -7885,6 +7968,7 @@ class WebShop:
 
 
 web_shop = WebShop()
+web_shop.reports = None  # ตั้งใน start_web() หลังเปิดฐานข้อมูล
 
 
 async def cart_after_checkout(cart_id: int):
@@ -7985,9 +8069,40 @@ async def save_item_image(code: str, attachment: discord.Attachment) -> str:
     return write_item_image(code, ext, data)
 
 
+async def report_notify(view: dict, console: str, form: dict):
+    """เรื่องใหม่จากหน้า /report → โพสต์ในห้องทีมงาน (log ที่ตัดข้อมูลส่วนตัวแล้วแนบเป็นไฟล์)"""
+    guild = bot.get_guild(cfg.guild_id)
+    channel_id = cfg.report_channel or cfg.mod_logs
+    if guild is None or not channel_id:
+        return
+    embed = discord.Embed(title=f"📥 เรื่องใหม่จากหน้าเว็บ · {view['code']}", color=COLOR_WAIT,
+                          timestamp=datetime.now(timezone.utc),
+                          description=trunc(view["details"], 1500))
+    embed.add_field(name="หัวข้อ", value=view["topic_title"], inline=False)
+    for k, v in list(form.items())[:6]:
+        embed.add_field(name=trunc(k, 40), value=trunc(v or "—", 200), inline=True)
+    embed.add_field(name="บรรทัด error ใน log", value=str(view["err_lines"]), inline=True)
+    if view.get("uid"):
+        embed.add_field(name="ผู้ส่ง (ล็อกอิน Discord)", value=f"<@{view['uid']}>", inline=True)
+        embed.add_field(name="log มาจากเซิฟ Cookie", value=("✅ " + trunc(view.get("verified") or "", 150)) or "—", inline=False)
+    embed.set_footer(text="ตอบด้วย /report answer รหัส ข้อความ")
+    kwargs = {}
+    if console:
+        kwargs["file"] = discord.File(io.BytesIO(console.encode("utf-8")), filename=f"{view['code']}.txt")
+    await log_to(guild, channel_id, embed, **kwargs)
+
+
 async def start_web():
     if not cfg.web_enabled:
         return
+    web_shop.reports = web_report.ReportService(
+        db.conn, cfg.report_admin_token, notify=report_notify,
+        salt=hashlib.sha256(WebShop.secret()).hexdigest()[:16])
+    global presence_store
+    if cfg.presence_channel:
+        presence_store = presence_mod.Presence(db.conn, cfg.presence_window_min)
+        web_shop.reports.presence_check = lambda uid: presence_store.check(int(uid))
+        web_shop.reports.presence_window = cfg.presence_window_min
     try:
         runner = web.AppRunner(web_catalog.create_app(web_shop, IMAGES_DIR), access_log=None)
         await runner.setup()
@@ -9263,7 +9378,61 @@ async def cmd_member_show(interaction: discord.Interaction, member: discord.Memb
                                                  description="\n".join(lines), color=COLOR_COOKIE))
 
 
-for _group in (ticket_group, wl_group, steam_group, item_group, order_group, setting_group, spin_group, shop_group,
+beta_group = app_commands.Group(name="beta", description="รับสมัครเทส Beta", guild_only=True,
+                                default_permissions=STAFF_PERMS)
+
+
+@beta_group.command(name="specs", description="ส่งออกใบสมัคร Beta ทั้งหมดพร้อมสเปคคอม เป็นไฟล์ CSV")
+async def cmd_beta_specs(interaction: discord.Interaction):
+    if not await require(interaction, is_staff):
+        return
+    rows = db.conn.execute("SELECT * FROM tickets WHERE type='beta' ORDER BY id").fetchall()
+    if not rows:
+        return await reply(interaction, "ยังไม่มีใบสมัคร Beta")
+    keys = [q.key for q in TICKET_TYPES["beta"].questions]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["ticket", "discord_id", "สถานะ", "ผลตัดสิน", "ส่งเมื่อ"] + [q.label for q in TICKET_TYPES["beta"].questions])
+    for r in rows:
+        a = answers_of(r)
+        w.writerow([f"beta-{r['number']:04d}", r["owner_id"], r["status"], r["decision"] or "", r["created_at"]]
+                   + [a.get(k, "") for k in keys])
+    data = io.BytesIO(("\ufeff" + buf.getvalue()).encode("utf-8"))  # BOM ให้ Excel อ่านไทยได้
+    await interaction.response.send_message(f"ใบสมัคร Beta {len(rows)} ใบ", ephemeral=True,
+                                            file=discord.File(data, filename="beta-specs.csv"))
+
+
+report_group = app_commands.Group(name="report", description="เรื่องที่ผู้เล่นส่งจากหน้าเว็บ /report", guild_only=True,
+                                  default_permissions=STAFF_PERMS)
+
+
+@report_group.command(name="answer", description="ใส่คำตอบให้เลขคิวจากหน้าเว็บ (ผู้เล่นเห็นเมื่อเช็คสถานะ)")
+@app_commands.describe(code="เลขคิว เช่น ckt-1234-abcd", text="คำตอบถึงผู้เล่น")
+async def cmd_report_answer(interaction: discord.Interaction, code: str, text: str):
+    if not await require(interaction, is_staff):
+        return
+    svc = web_shop.reports
+    if svc is None:
+        return await reply(interaction, "ระบบหน้าแจ้งปัญหายังไม่เปิด (WEB_ENABLED)")
+    status, body = svc.answer(code, text, "answered", f"discord:{interaction.user.id}")
+    await reply(interaction, "ตอบแล้ว ✅" if status == 200 else f"❌ {body.get('error')}")
+
+
+@report_group.command(name="list", description="เรื่องจากหน้าเว็บที่ยังรอตอบ")
+async def cmd_report_list(interaction: discord.Interaction):
+    if not await require(interaction, is_staff):
+        return
+    svc = web_shop.reports
+    if svc is None:
+        return await reply(interaction, "ระบบหน้าแจ้งปัญหายังไม่เปิด (WEB_ENABLED)")
+    rows = svc.pending()
+    if not rows:
+        return await reply(interaction, "ไม่มีเรื่องค้าง 🎉")
+    lines = [f"`{r['code']}` · {r['topic_title']} · {trunc(r['details'], 60)}" for r in rows[:20]]
+    await reply(interaction, trunc(f"รอตอบ {len(rows)} เรื่อง\n" + "\n".join(lines), 1900))
+
+
+for _group in (ticket_group, wl_group, beta_group, report_group, steam_group, item_group, order_group, setting_group, spin_group, shop_group,
                cookies_group, redeem_group, member_group):
     bot.tree.add_command(_group)
 

@@ -379,7 +379,7 @@ def _day_top(user, login: bool, e, on: bool = False, bar: dict = None) -> str:
     return ("<header class='top'><div class='wrap top__in'>"
             "<a class='mark' href='/'>Cookie <b>Cheetah</b></a><nav>"
             f"{live}"
-            "<a href='#give'>ช่วยออกค่าเช่า</a><a href='#bill'>บิลของเซิฟ</a><a href='/'>ร้านคุกกี้</a>"
+            "<a href='#give'>ช่วยออกค่าเช่า</a><a href='#bill'>บิลของเซิฟ</a><a href='/'>ร้านคุกกี้</a><a href='/report'>แจ้งปัญหา</a>"
             f"{who}"
             "<div class='modes' role='group' aria-label='โหมดสีของหน้า'>"
             "<label for='m-auto'>ตามเครื่อง</label><label for='m-light'>สว่าง</label>"
