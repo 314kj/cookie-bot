@@ -43,6 +43,7 @@ import faq_engine
 import ckx_link
 import gacha
 import member_roles
+import ranking
 import season
 import web_catalog
 import web_site
@@ -1328,6 +1329,27 @@ class Database:
         return int(self.conn.execute(
             "SELECT COALESCE(SUM(satang), 0) AS s FROM legacy_donations WHERE discord_id=?",
             (discord_id,)).fetchone()["s"] or 0)
+
+    # --- อันดับผู้สนับสนุน (T-266) · การคิดเลขอยู่ใน ranking.py ---
+    def rank_pays(self):
+        """1 แถวต่อออเดอร์ที่จ่ายเงินจริง (paid / delivered) — ออเดอร์ที่บันทึกคืนเงินแล้วไม่นับ
+
+        ยอด = ที่บันทึกเข้าซีซัน (ยอดจาก Stripe) ถ้ามี ไม่งั้นยอดของออเดอร์ · เวลา = ตอนจ่าย
+        """
+        return self.conn.execute(
+            """
+            SELECT o.owner_id AS discord_id, COALESCE(p.paid, o.total) AS amount,
+                   COALESCE(o.paid_at, p.at, o.created_at) AS at
+              FROM orders o LEFT JOIN season_pays p ON p.order_id = o.id
+             WHERE o.status IN ('paid', 'delivered') AND o.total > 0
+               AND (p.status IS NULL OR p.status != 'refunded')
+            """
+        ).fetchall()
+
+    def rank_best_tiers(self):
+        """ขั้นสูงสุดที่แต่ละคนเคยได้ในทุกซีซัน (ใช้ทำกรอบบนหน้าอันดับ)"""
+        return self.conn.execute(
+            "SELECT discord_id, MAX(tier) AS tier FROM season_members GROUP BY discord_id").fetchall()
 
     def legacy_add(self, discord_id, satang, source="other", note="", by=None) -> int:
         with self.conn:
@@ -6954,6 +6976,108 @@ class WebShop:
         """ยอดก่อนมีระบบซีซันของคนนี้คนเดียว (ข้อมูลของตัวเอง ส่งให้เจ้าตัวได้)"""
         return season.founder_view(db.legacy_web_of(uid), db.legacy_manual_of(uid),
                                    WebShop.founder_tiers())
+
+    # รูปโปรไฟล์บนหน้าอันดับส่งผ่านเว็บเรา: ลิงก์รูปของ Discord มีเลขไอดีฝังอยู่ (reviewer T-266)
+    # หน้าเว็บเห็นแค่ token สุ่มที่ชี้ไปลิงก์จริงในหน่วยความจำ · รูปที่ดึงมาแล้วเก็บไว้ 1 ชม.
+    _rank_av_key = secrets.token_bytes(16)
+    _rank_av_url: dict = {}       # token -> ลิงก์ Discord
+    _rank_av_img: dict = {}       # token -> (เวลาที่ดึง, bytes, content-type)
+    _rank_cache: dict = {}        # (view, month) -> (เวลา, ผล) กันหน้าสาธารณะสแกนออเดอร์ทุกครั้งที่รีเฟรช
+    RANK_CACHE_SEC = 30
+    RANK_AV_SEC = 3600
+    RANK_AV_MAX = 512 * 1024
+
+    @staticmethod
+    def _rank_avatar_token(url: str) -> str:
+        if not url.startswith("https://cdn.discordapp.com/"):
+            return ""
+        token = hashlib.sha256(WebShop._rank_av_key + url.encode()).hexdigest()[:32]
+        if len(WebShop._rank_av_url) > 2000:   # กันโตไม่หยุด (กระดานมีแค่ 50 คนต่อหน้า)
+            WebShop._rank_av_url.clear()
+            WebShop._rank_av_img.clear()
+        WebShop._rank_av_url[token] = url
+        return token
+
+    async def ranking_avatar(self, token: str):
+        """(bytes, content-type) ของรูปโปรไฟล์บนหน้าอันดับ · ไม่รู้จัก token / ดึงไม่ได้ = None"""
+        now = time.monotonic()
+        hit = WebShop._rank_av_img.get(token)
+        if hit is not None and now - hit[0] < WebShop.RANK_AV_SEC:
+            return hit[1], hit[2]
+        url = WebShop._rank_av_url.get(token)
+        if not url:
+            return None
+        try:
+            async with bot.session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as r:
+                ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip()
+                if r.status != 200 or not ctype.startswith("image/"):
+                    return None
+                body = await r.content.read(WebShop.RANK_AV_MAX + 1)
+        except Exception:  # noqa: BLE001 — รูปไม่ขึ้นไม่ใช่เรื่องใหญ่ หน้าเว็บขึ้นคุกกี้แทน
+            return None
+        if len(body) > WebShop.RANK_AV_MAX:
+            return None
+        WebShop._rank_av_img[token] = (now, body, ctype)
+        return body, ctype
+
+    @staticmethod
+    def ranking_public(view: str = "month", month: str = None) -> dict:
+        """หน้าอันดับผู้สนับสนุน /supporters (T-266) — สาธารณะ ไม่ต้องล็อกอิน
+
+        Pie ตัดสิน 9 ธ.ค. (T-216): เปิดยอดเงินรายคนต่อสาธารณะได้ · ส่งออกแค่ชื่อ รูป ยอด ขั้น ป้าย
+        ไม่ส่งเลขไอดี Discord ออกไป (รูปก็ไม่ใช้ลิงก์ Discord ตรงๆ เพราะมีไอดีฝังอยู่)
+        """
+        key = (ranking.clean_view(view), ranking.clean_month(month) or "")
+        hit = WebShop._rank_cache.get(key)
+        if hit is not None and time.monotonic() - hit[0] < WebShop.RANK_CACHE_SEC:
+            return hit[1]
+        out = WebShop._ranking_build(*key)
+        if len(WebShop._rank_cache) > 100:
+            WebShop._rank_cache.clear()
+        WebShop._rank_cache[key] = (time.monotonic(), out)
+        return out
+
+    @staticmethod
+    def _ranking_build(view: str, month: str) -> dict:
+        offset = cfg.utc_offset
+        view = ranking.clean_view(view)
+        now_key = ranking.month_of(datetime.now(timezone.utc).isoformat(), offset)
+        pays = [dict(r) for r in db.rank_pays()]
+        months = ranking.months_of(pays, offset, now_key)
+        month = ranking.clean_month(month) or now_key
+        if month not in months:
+            month = now_key
+        # ยอดก่อนมีระบบซีซัน (ผู้ก่อตั้ง SS1) — ใช้แค่ยอดที่กรอกเอง + ป้าย/ขั้นตั้งต้น
+        # ยอดเว็บของช่วงนั้นอยู่ใน rank_pays แล้ว ห้ามบวกซ้ำ
+        legacy = {}
+        for r in db.legacy_web_totals():
+            legacy[int(r["discord_id"])] = {"discord_id": int(r["discord_id"]), "web": int(r["web"] or 0), "manual": 0}
+        manual = [dict(r) for r in db.legacy_manual_totals()]
+        for r in manual:
+            row = legacy.setdefault(int(r["discord_id"]), {"discord_id": int(r["discord_id"]), "web": 0, "manual": 0})
+            row["manual"] = int(r["manual"] or 0)
+        founders = season.founder_board(list(legacy.values()), WebShop.founder_tiers())
+        tiers = ranking.best_tiers([dict(r) for r in db.rank_best_tiers()], founders, WebShop.founder_tiers())
+        rows = ranking.totals(pays, manual if view == "all" else (), None if view == "all" else month, offset)
+        entries = ranking.board(rows, tiers, [f["discord_id"] for f in founders])
+        guild = bot.get_guild(cfg.guild_id)
+        people = {}
+        for r in entries:
+            member = guild.get_member(r["discord_id"]) if guild is not None else None
+            if member is not None:
+                av = getattr(member, "display_avatar", None)
+                try:
+                    url = str(av.with_size(128).url) if av else ""
+                except Exception:  # noqa: BLE001
+                    url = str(av.url) if av else ""
+                token = WebShop._rank_avatar_token(url)
+                people[r["discord_id"]] = {"name": member.display_name,
+                                           "avatar": f"/supporters/av/{token}" if token else ""}
+        return {"view": view, "month": month, "month_label": ranking.month_label(month),
+                "months": [{"key": k, "label": ranking.month_label(k)} for k in months[:24]],
+                "rows": ranking.public(entries, people),
+                "total": sum(r["amount"] for r in rows), "people": len(rows),
+                "tier_names": [dict(t) for t in season.TIERS], "founder_badge": season.LEGACY_BADGE}
 
     async def admin_season(self, uid: int, data: dict) -> tuple:
         """หน้า /season ของแอดมิน: ตั้งค่าซีซัน · รายจ่าย · เปิด/ปิดซีซัน · บันทึกคืนเงิน"""
