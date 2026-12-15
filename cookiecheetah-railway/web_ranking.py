@@ -36,6 +36,8 @@ font:500 13px/1.5 var(--f-body);color:var(--muted);box-shadow:inset 0 0 0 2px va
 --m1:#F6C744;--m2:#C3CCD6;--m3:#D08A4C}
 .rk-av{position:relative;display:inline-grid;place-items:center;flex-shrink:0;width:52px;height:52px;border-radius:50%;
 background:var(--card2);box-shadow:0 0 0 3px var(--tc,var(--t0)),0 0 0 5px var(--outline)}
+.rk-av .rk-ph{display:none}.rk-av .rk-ph.on,.rk-av.bad .rk-ph{display:block}
+.rk-av.bad > img:not(.rk-ph){display:none}
 .rk-av img{width:100%;height:100%;border-radius:50%;object-fit:cover}
 .rk-av .ck{width:60%;height:60%}
 .rk-t1{--tc:var(--t1)}.rk-t2{--tc:var(--t2)}.rk-t3{--tc:var(--t3)}
@@ -137,8 +139,10 @@ transition:transform .7s cubic-bezier(.2,.9,.3,1.1) calc(var(--d,0s) + .15s)}
 
 
 def _avatar(r: dict, e) -> str:
-    inner = (f"<img src='{e(r['avatar'])}' alt='' loading='lazy' referrerpolicy='no-referrer'>" if r.get("avatar")
-             else cookie(40))
+    # คุกกี้สำรองใส่ไว้ทุกวง: รูปจริงโหลดไม่ขึ้น (JS ใส่คลาส bad) แล้วคุกกี้ขึ้นแทน ไม่เหลือวงกลมว่าง
+    ph = cookie(40, "rk-ph")
+    inner = (f"<img src='{e(r['avatar'])}' alt='' loading='lazy' referrerpolicy='no-referrer'>{ph}" if r.get("avatar")
+             else ph.replace("rk-ph", "rk-ph on"))
     return f"<span class='rk-av rk-t{int(r.get('tier') or 0)}'>{inner}</span>"
 
 
@@ -151,14 +155,9 @@ def _chips(r: dict, badge: str, e) -> str:
     return "".join(out)
 
 
-# คำขอบคุณ: แต่ละอันดับบนแท่นมีของตัวเอง · อันดับอื่นวนใช้ตามเลขอันดับ (ชื่อคนเดิมได้ประโยคเดิมเสมอ)
-THX_PODIUM = {1: "ขอบคุณที่เป็นกำลังหลักของเซิฟ", 2: "ขอบคุณที่อยู่เคียงข้างเสมอ", 3: "ขอบคุณที่ช่วยเลี้ยงเซิฟ"}
-THX = ("ขอบคุณที่ช่วยเลี้ยงเซิฟ", "ขอบคุณที่ใจดีมากๆ", "ขอบคุณที่อยู่ด้วยกันนะ",
-       "ขอบคุณที่ช่วยให้เซิฟอยู่ต่อได้", "ขอบคุณจากใจ", "ขอบคุณที่ไม่ทิ้งกัน")
-
-
-def _thx(rank: int, e) -> str:
-    text = THX_PODIUM.get(rank) or THX[(rank - 1) % len(THX)]
+def _thx(r: dict, e) -> str:
+    """คำขอบคุณใต้ชื่อ: คนละข้อความ (ranking.thanks_map) · ไม่มี = ข้อความกลาง"""
+    text = r.get("thx") or "ขอบคุณที่ช่วยเลี้ยงเซิฟ"
     return f"<p class='rk-thx'>{px('heart', 12)}<span>{e(text)}</span></p>"
 
 
@@ -192,7 +191,7 @@ def _podium(rows: list, badge: str, e) -> str:
             f"<b class='pod__name'>{e(r['name'])}</b>"
             f"<span class='pod__amt'>{baht(r['amount'])}<small>บาท</small></span>"
             f"<span class='pod__chips'>{_chips(r, badge, e)}</span>"
-            f"{_thx(g, e)}"
+            f"{_thx(r, e)}"
             f"<span class='pod__step'>{r['rank']}</span></li>")
     return f"<ol class='pod' aria-label='อันดับ 1 ถึง 3'>{''.join(items)}</ol>" if items else ""
 
@@ -203,7 +202,7 @@ def _list(rows: list, badge: str, e) -> str:
         items.append(
             f"<li class='rk-rev' style='--d:{min(n, 4) * 0.05:.2f}s'><span class='rk-no'>{r['rank']}</span>"
             f"{_avatar(r, e)}{_mascot(r['rank'])}"
-            f"<span class='rk-who'><b>{e(r['name'])}</b><span>{_chips(r, badge, e)}</span>{_thx(r['rank'], e)}</span>"
+            f"<span class='rk-who'><b>{e(r['name'])}</b><span>{_chips(r, badge, e)}</span>{_thx(r, e)}</span>"
             f"<span class='rk-amt'>{baht(r['amount'])}<small>บาท</small></span></li>")
     return f"<ol class='rkl'>{''.join(items)}</ol>" if items else ""
 
@@ -212,6 +211,10 @@ def _list(rows: list, badge: str, e) -> str:
 JS = """
 (function(){
 var root=document.querySelector('.rk');if(!root)return;
+// รูปโปรไฟล์โหลดไม่ขึ้น (ลิงก์เสีย / Discord ล่ม) → ขึ้นคุกกี้แทน ไม่เหลือวงกลมว่าง
+function bad(img){var a=img.closest&&img.closest('.rk-av');if(a)a.classList.add('bad');}
+root.addEventListener('error',function(ev){if(ev.target&&ev.target.tagName==='IMG')bad(ev.target);},true);
+root.querySelectorAll(".rk-av > img:not(.rk-ph)").forEach(function(i){if(i.complete&&i.naturalWidth===0)bad(i);});
 var els=root.querySelectorAll('.rk-rev');
 var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 if(calm||!('IntersectionObserver' in window)){return;}
