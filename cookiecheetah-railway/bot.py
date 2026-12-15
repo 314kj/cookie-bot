@@ -7671,15 +7671,12 @@ class WebShop:
                  "category": i["category"] or ""} for i in db.shop_items()]
 
     def wheel_view(self, uid: int) -> dict:
-        """ข้อมูลวงล้อรายวันของคนนี้ (อ่านอย่างเดียว) — โชว์ใน popup"""
+        """ข้อมูลตู้คุกกี้รายวันของคนนี้ (อ่านอย่างเดียว) — ไม่ส่งรายการรางวัล/น้ำหนัก/เรทออกให้หน้าเว็บเลย"""
         pool = [p for p in db.spin_pool() if p["weight"] > 0]
-        total = sum(p["weight"] for p in pool)
         spin = db.spin_today(uid, today_key())
         return {"ok": True, "open": bool(pool), "reset": next_reset_ts(),
                 "balance": db.wallet_ensure(uid)["balance"],
-                "done": {"label": spin["label"], "cookies": spin["cookies"], "id": spin["pool_id"]} if spin else None,
-                "prizes": [{"id": p["id"], "label": trunc(p["label"], 30), "cookies": p["cookies"],
-                            "pct": round(p["weight"] / total * 100, 2)} for p in pool]}
+                "done": {"label": spin["label"], "cookies": spin["cookies"], "id": spin["pool_id"]} if spin else None}
 
     async def wheel_spin(self, uid: int) -> tuple:
         """หมุนวงล้อรายวันบนเว็บ — กติกาเดียวกับปุ่มในดิส (วันละครั้ง) · สุ่ม+จ่ายที่นี่ ไม่เชื่อค่าจากหน้าเว็บ"""
