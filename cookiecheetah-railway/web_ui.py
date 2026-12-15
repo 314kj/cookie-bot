@@ -582,6 +582,10 @@ def sidebar(site: dict, meta: dict, user, active: str, cats: list, editor: bool)
     if meta.get("gacha_on") or editor:  # ยังไม่มีตู้ = คนทั่วไปไม่เห็น แต่คนแก้ร้านต้องเข้าไปสร้างตู้แรกได้
         more.append(f"<a href='/gacha' class='{'on' if active == 'gacha' else ''}'>{px('gift', 24)}"
                     f"<span>ตู้คุกกี้</span>{'' if meta.get('gacha_on') else '<small>ยังไม่มีตู้</small>'}</a>")
+    if meta.get("beta_on") and meta.get("support_url"):
+        more.append(f"<a href='{e(meta['support_url'])}' target='_blank' rel='noopener'>{px('play', 24)}"
+                    f"<span>สมัครเทส Beta</span>{px('external-link', 12)}</a>")
+    more.append(f"<a href='/report'>{px('notification', 24)}<span>แจ้งปัญหา / ส่ง Console</span></a>")
     if user and active == "shop":
         more.append(f"<a href='#hist'>{px('clock', 24)}<span>ประวัติการแลก</span></a>")
     if user and user.get("wallet_url"):
@@ -641,6 +645,7 @@ def topbar(user, meta: dict, login: bool, active: str, editor: bool = False, car
     if meta.get("gacha_on") or editor:
         parts.append(f"<a class='qbtn{' on' if active == 'gacha' else ''}{'' if meta.get('gacha_on') else ' adm-only'}' "
                      f"href='/gacha'>{px('gift', 24)}<span>ตู้คุกกี้</span></a>")
+    parts.append(f"<a class='qbtn' href='/report'>{px('notification', 24)}<span>แจ้งปัญหา</span></a>")
     parts.append("<span class='tsp'></span>")
     parts.append(
         "<div class='seg seg--icon' role='group' aria-label='ธีม'>"

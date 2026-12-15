@@ -6077,7 +6077,8 @@ def web_page_data():
             "site": web_site.load(db.setting("web:site")), "site_rev": site_rev(), "spin_url": channel_link(cfg.spin_channel) or "",
             "support_url": channel_link(cfg.ticket_channel) or "", "donate_on": bool(cfg.donate_enabled and stripe),
             "gacha_on": bool(db.gacha_machines(("open", "closed"))),
-            "gallery_on": bool(db.gallery_albums(open_only=True))}
+            "gallery_on": bool(db.gallery_albums(open_only=True)),
+            "beta_on": bool(cfg.beta_open)}
     return items, meta
 
 

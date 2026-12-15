@@ -26,6 +26,8 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
+from urllib.parse import urlsplit
+
 from aiohttp import web
 
 log = logging.getLogger("cookiecheetah.report")
@@ -47,6 +49,8 @@ TOPICS = {  # หัวข้อตรงกับหน้าเว็บ (TOPI
 SUBMIT_PER_HOUR = 5
 SUBMIT_PER_DAY = 12
 LOOKUP_PER_MIN = 40
+SUBMIT_ALL_PER_HOUR = 120   # ทั้งเว็บรวมกัน
+MAX_OPEN_PER_USER = 3       # เรื่องที่ยังรอตอบต่อคน
 
 # ---------------------------------------------------------------- ตัดข้อมูลส่วนตัว + คัดเฉพาะบรรทัด error
 
@@ -231,6 +235,10 @@ class ReportService:
     def submit(self, data: dict, ip: str, uid: str = ""):
         """คืน (status_code, body)  uid = Discord id จาก session (ว่าง = ไม่บังคับล็อกอิน)"""
         who = self.ip_hash(ip)
+        if not self.allow("sub-all", "*", SUBMIT_ALL_PER_HOUR, 3600):  # เพดานรวมทั้งเว็บ กันถล่มห้องทีมงาน
+            return 429, {"ok": False, "error": "ตอนนี้มีคนส่งเรื่องเยอะมาก ลองใหม่ภายหลัง หรือเปิด ticket ในดิสคอร์ด"}
+        if uid and self._one("SELECT COUNT(*) AS n FROM reports WHERE uid=? AND status IN ('waiting','working')", (uid,))["n"] >= MAX_OPEN_PER_USER:
+            return 429, {"ok": False, "error": f"คุณมีเรื่องที่รอตอบอยู่แล้ว {MAX_OPEN_PER_USER} เรื่อง รอทีมงานตอบก่อนนะ"}
         if uid and not self.allow("sub-u", uid, SUBMIT_PER_DAY, 86400):
             return 429, {"ok": False, "error": "ส่งเรื่องถี่เกินไป ลองใหม่ภายหลัง (วันละไม่เกิน 12 เรื่อง)"}
         if not self.allow("sub-h", who, SUBMIT_PER_HOUR, 3600) or not self.allow("sub-d", who, SUBMIT_PER_DAY, 86400):
@@ -338,13 +346,26 @@ def presence_msg(pr: dict, window: int) -> str:
 
 def add_routes(app: web.Application, service: ReportService, session_of=None):
     def client_ip(request) -> str:
+        # proxy ของ Railway ต่อท้ายที่อยู่จริงไว้ท้ายสุด · ตัวแรกสุดผู้ใช้ปลอมเองได้ จึงใช้ตัวท้าย
         fwd = request.headers.get("X-Forwarded-For", "")
-        return (fwd.split(",")[0].strip() if fwd else request.remote) or "?"
+        return (fwd.split(",")[-1].strip() if fwd else request.remote) or "?"
 
     def reply(status, body):
         resp = web.json_response(body, status=status)
         resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
         return resp
+
+    def admin_ok(request) -> bool:
+        """ตรวจ token ทีมงาน · ผิดเกิน 10 ครั้ง/นาทีต่อ IP = ปฏิเสธทันที (กันเดา token)"""
+        who = service.ip_hash(client_ip(request))
+        if not service.allow("adm-try", who, 20, 60):
+            raise web.HTTPTooManyRequests()
+        if service.token_ok(request.headers.get("Authorization", "")):
+            return True
+        if not service.allow("adm-fail", who, 10, 60):
+            raise web.HTTPTooManyRequests()
+        return False
 
     async def page(request):
         try:
@@ -365,6 +386,9 @@ def add_routes(app: web.Application, service: ReportService, session_of=None):
         return resp
 
     async def submit(request):
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:  # ส่งข้ามเว็บอื่นไม่ได้
+            return reply(403, {"ok": False, "error": "ไม่อนุญาต"})
         if request.content_type != "application/json" or (request.content_length or 0) > MAX_JSON:
             return reply(415, {"ok": False, "error": "ข้อมูลไม่ถูกต้องหรือใหญ่เกินไป"})
         try:
@@ -397,12 +421,12 @@ def add_routes(app: web.Application, service: ReportService, session_of=None):
         return reply(status, body)
 
     async def admin_pending(request):
-        if not service.token_ok(request.headers.get("Authorization", "")):
+        if not admin_ok(request):
             raise web.HTTPNotFound()
         return reply(200, {"ok": True, "reports": service.pending()})
 
     async def admin_answer(request):
-        if not service.token_ok(request.headers.get("Authorization", "")):
+        if not admin_ok(request):
             raise web.HTTPNotFound()
         if request.content_type != "application/json" or (request.content_length or 0) > 16 * 1024:
             return reply(415, {"ok": False, "error": "ต้องเป็น JSON ไม่เกิน 16 KB"})
