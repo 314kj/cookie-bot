@@ -7670,6 +7670,46 @@ class WebShop:
         return [{"code": i["code"], "name": i["name"], "price": int(i["price"]),
                  "category": i["category"] or ""} for i in db.shop_items()]
 
+    def wheel_view(self, uid: int) -> dict:
+        """ข้อมูลวงล้อรายวันของคนนี้ (อ่านอย่างเดียว) — โชว์ใน popup"""
+        pool = [p for p in db.spin_pool() if p["weight"] > 0]
+        total = sum(p["weight"] for p in pool)
+        spin = db.spin_today(uid, today_key())
+        return {"ok": True, "open": bool(pool), "reset": next_reset_ts(),
+                "balance": db.wallet_ensure(uid)["balance"],
+                "done": {"label": spin["label"], "cookies": spin["cookies"], "id": spin["pool_id"]} if spin else None,
+                "prizes": [{"id": p["id"], "label": trunc(p["label"], 30), "cookies": p["cookies"],
+                            "pct": round(p["weight"] / total * 100, 2)} for p in pool]}
+
+    async def wheel_spin(self, uid: int) -> tuple:
+        """หมุนวงล้อรายวันบนเว็บ — กติกาเดียวกับปุ่มในดิส (วันละครั้ง) · สุ่ม+จ่ายที่นี่ ไม่เชื่อค่าจากหน้าเว็บ"""
+        member = await self.member(uid)
+        if member is None:
+            return 401, {"ok": False, "error": "บัญชีนี้ไม่ได้อยู่ในเซิฟ Discord แล้ว"}
+        async with wallet_lock(uid):  # กดซ้ำหลายแท็บ/หลายเครื่อง เข้าคิวทีละคำสั่ง
+            pool = db.spin_pool()
+            if not pool or not any(p["weight"] > 0 for p in pool):
+                return 409, {"ok": False, "error": "วงล้อยังไม่เปิด รอแอดมินตั้งรางวัลก่อนนะ"}
+            day = today_key()
+            fresh, balance = False, None
+            prev = db.spin_today(uid, day)
+            if prev is None:
+                balance = db.spin_record(uid, day, dict(pick_prize(pool)))
+                fresh = balance is not None  # None = มีอีกทางหมุนตัดหน้าไปแล้ว
+                prev = db.spin_today(uid, day)
+            if prev is None:
+                return 503, {"ok": False, "error": "ระบบสะดุดชั่วคราว ลองอีกครั้ง"}
+            if balance is None:
+                balance = db.wallet_ensure(uid)["balance"]
+        if fresh:
+            try:
+                await ensure_wallet(member.guild, member, create=True)
+            except Exception as e:  # noqa: BLE001 — ได้คุกกี้แล้ว การ์ดในดิสอัปเดตไม่ได้ก็ไม่เป็นไร
+                log.warning("หมุนบนเว็บแล้วอัปเดตกระเป๋าในดิสไม่ได้: %s", e)
+            log.info("เว็บ: %s หมุนวงล้อได้ %s", uid, prev["cookies"])
+        return 200, {"ok": True, "fresh": fresh, "balance": balance, "reset": next_reset_ts(),
+                     "prize": {"id": prev["pool_id"], "label": prev["label"], "cookies": prev["cookies"]}}
+
     async def gacha_spin(self, uid: int, data) -> tuple:
         """หมุนตู้ — คืน (HTTP status, JSON) · nonce เดิม = ชุดเดิม ไม่หักซ้ำ"""
         def fail(status, msg, code="bad", **extra):
