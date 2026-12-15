@@ -33,6 +33,7 @@ POST /api/donate/check      เช็คกับ Stripe ว่าจ่าย�
 POST /api/donate/cancel     ยกเลิกออเดอร์ตัวเอง (ปิดบิลที่ Stripe ก่อน)
 GET  /img/<ไฟล์>     รูปของ / รูปที่อัปบนเว็บ (เก็บใน Volume)
 GET  /a/<ไฟล์>       รูปประกอบในตัว (โลโก้ ไทล์ สติกเกอร์ แบนเนอร์ — assets/web)
+GET  /report         หน้าแจ้งปัญหา (ส่ง console.txt รับเลขคิว เช็คคำตอบ) · API อยู่ใน web_report.py
 GET  /health         ให้ Railway เช็คว่าบอทยังอยู่
 
 ไฟล์นี้ไม่แตะ Discord / ฐานข้อมูลเอง — ทุกอย่างผ่าน backend ที่ bot.py ส่งมา (ทดสอบแยกได้)
@@ -66,6 +67,7 @@ from aiohttp import web
 
 from web_donate import render_donate, render_donate_items
 from web_gacha import render_hub, render_machine
+import web_report
 from web_gallery import STRIP_CSS, STRIP_JS, render_album, render_albums, strip_html
 from web_season import render_season
 from web_ui import render_page
@@ -670,6 +672,8 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     app.router.add_get("/api/donate", api_donate)
     for name in ("checkout", "pay", "check", "cancel"):
         app.router.add_post(f"/api/donate/{name}", donate_action(f"donate_{name}"))
+    if getattr(backend, "reports", None) is not None:  # หน้าแจ้งปัญหา /report (web_report.py)
+        web_report.add_routes(app, backend.reports, session_of=session_of)
     app.router.add_get("/img/{name}", image)
     app.router.add_get("/a/{name}", static)
     app.router.add_get("/health", health)
