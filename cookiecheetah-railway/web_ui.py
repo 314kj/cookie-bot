@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 import web_art
 import web_i18n
 import web_pixel
+import web_wheel
 import web_site
 from urllib.parse import quote
 
@@ -594,7 +595,9 @@ def sidebar(site: dict, meta: dict, user, active: str, cats: list, editor: bool)
     if user and user.get("wallet_url"):
         more.append(f"<a href='{e(user['wallet_url'])}' target='_blank' rel='noopener'>{px('wallet', 24)}"
                     f"<span>กระเป๋าคุกกี้</span>{px('external-link', 12)}</a>")
-    if ctx["spin_url"]:
+    if user:
+        more.append(f"<a href='#' data-wheel>{px('dice', 24)}<span>หมุนวงล้อรายวัน</span></a>")
+    elif ctx["spin_url"]:
         more.append(f"<a href='{e(ctx['spin_url'])}' target='_blank' rel='noopener'>{px('dice', 24)}"
                     f"<span>หมุนวงล้อ</span>{px('external-link', 12)}</a>")
     if more:
@@ -648,6 +651,8 @@ def topbar(user, meta: dict, login: bool, active: str, editor: bool = False, car
     if meta.get("gacha_on") or editor:
         parts.append(f"<a class='qbtn{' on' if active == 'gacha' else ''}{'' if meta.get('gacha_on') else ' adm-only'}' "
                      f"href='/gacha'>{px('gift', 24)}<span>ตู้คุกกี้</span></a>")
+    if user:
+        parts.append(f"<a class='qbtn yl' href='#' data-wheel>{px('dice', 24)}<span>วงล้อ</span></a>")
     parts.append(f"<a class='qbtn' href='/report'>{px('notification', 24)}<span>แจ้งปัญหา</span></a>")
     parts.append("<span class='tsp'></span>")
     parts.append(
@@ -819,6 +824,11 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
                                       "rev": meta.get("site_rev") or ""})
         dialogs = dialogs + SITE_DIALOG
     script_attr = f" nonce='{e(nonce)}'" if nonce else ""
+    wheel_js = ""
+    if user:  # วงล้อรายวัน popup (T-web-wheel) — ต้องล็อกอิน
+        dialogs = dialogs + web_wheel.DIALOG
+        extra_css = extra_css + web_wheel.CSS
+        wheel_js = f"<script{script_attr}>{web_wheel.JS}</script>"
     content_cls = "content" if rail else "content norail"
     doc = (
         head_html(title, nonce)
@@ -841,6 +851,7 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
         f"<template id='ckTpl'>{cookie(20)}</template><template id='extTpl'>{px('external-link', 12)}</template>{templates}"
         f"<script type='application/json' id='state'>{json_for_html(state)}</script>"
         f"<script{script_attr}>{SHELL_JS}</script><script{script_attr}>{page_js}</script>"
+        + wheel_js
         + (f"<script{script_attr}>{SITE_JS}</script>" if editor else "")
         + "</body></html>")
     return web_i18n.bilingual(doc)

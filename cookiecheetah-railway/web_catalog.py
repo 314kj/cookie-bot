@@ -349,6 +349,26 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
                               picks=backend.gacha_pick_list() if editor else None)
         return html_page(page, nonce, drop)
 
+    async def wheel_get(request):
+        sess = session_of(request)
+        if not sess:
+            return no_store(web.json_response({"ok": False, "error": "ล็อกอินก่อน"}, status=401))
+        return no_store(web.json_response(backend.wheel_view(int(sess["u"]))))
+
+    async def wheel_post(request):
+        sess, bad = guard(request)
+        if bad:
+            return bad
+        try:
+            status, body = await backend.wheel_spin(int(sess["u"]))
+        except Exception:  # noqa: BLE001
+            log.exception("หมุนวงล้อบนเว็บพัง")
+            status, body = 503, {"ok": False, "error": "ระบบสะดุดชั่วคราว ลองอีกครั้ง (ถ้าหมุนไปแล้วจะไม่โดนหักซ้ำ)"}
+        resp = no_store(web.json_response(body, status=status))
+        if status == 401:
+            resp.del_cookie(SESSION_COOKIE, path="/")
+        return resp
+
     async def gacha_spin(request):
         sess, bad = guard(request)
         if bad:
@@ -688,6 +708,8 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     app.router.add_get("/gacha", gacha_hub_page)
     app.router.add_get("/gacha/{code}", gacha_machine_page)
     app.router.add_post("/api/gacha/spin", gacha_spin)
+    app.router.add_get("/api/wheel", wheel_get)
+    app.router.add_post("/api/wheel", wheel_post)
     app.router.add_post("/api/admin/gacha", admin_gacha)
     app.router.add_get("/season", season_page)
     app.router.add_post("/api/admin/season", admin_season)
