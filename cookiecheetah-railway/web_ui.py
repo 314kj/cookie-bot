@@ -576,6 +576,9 @@ def sidebar(site: dict, meta: dict, user, active: str, cats: list, editor: bool)
     more = []
     if meta.get("donate_on"):
         more.append(f"<a href='/donate' class='{'on' if active == 'donate' else ''}'>{px('heart', 24)}<span>Donate</span></a>")
+    if meta.get("donate_on") or editor:  # อันดับผู้สนับสนุน (T-266) มาคู่กับระบบ Donate
+        more.append(f"<a href='/supporters' class='{'on' if active == 'supporters' else ''}'>{px('trophy', 24)}"
+                    f"<span>อันดับผู้สนับสนุน</span></a>")
     if meta.get("gallery_on") or editor:
         more.append(f"<a href='/album' class='{'on' if active == 'album' else ''}'>{px('image', 24)}"
                     f"<span>สมุดภาพซีซัน</span>{'' if meta.get('gallery_on') else '<small>ยังไม่มี</small>'}</a>")

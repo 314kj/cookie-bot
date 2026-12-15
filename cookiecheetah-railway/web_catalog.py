@@ -67,6 +67,8 @@ from aiohttp import web
 from web_donate import render_donate, render_donate_items
 from web_gacha import render_hub, render_machine
 from web_gallery import STRIP_CSS, STRIP_JS, render_album, render_albums, strip_html
+from ranking import TOKEN_RE as RANK_TOKEN_RE
+from web_ranking import render_ranking
 from web_season import render_season
 from web_ui import render_page
 
@@ -254,6 +256,27 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
                              user=user, csrf=sess["c"], login=backend.login_enabled(), notice=notice, nonce=nonce,
                              founder=backend.founder_state())
         return html_page(page, nonce, drop)
+
+    async def supporters_page(request):
+        """อันดับผู้สนับสนุน (T-266) — สาธารณะ ไม่ต้องล็อกอิน · Pie เปิดยอดรายคนเอง 9 ธ.ค."""
+        sess, user, notice, drop = await current_user(request)
+        nonce = secrets.token_urlsafe(12)
+        meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        data = backend.ranking_public(request.query.get("view", ""), request.query.get("m", ""))
+        page = render_ranking(data, meta, user=user, csrf=sess["c"] if user else "", login=backend.login_enabled(),
+                              notice=notice, nonce=nonce)
+        return html_page(page, nonce, drop)
+
+    async def supporter_avatar(request):
+        token = request.match_info["token"]
+        if not RANK_TOKEN_RE.fullmatch(token):
+            raise web.HTTPNotFound()
+        got = await backend.ranking_avatar(token)
+        if got is None:
+            raise web.HTTPNotFound()
+        body, ctype = got
+        return web.Response(body=body, content_type=ctype,
+                            headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"})
 
     async def albums_page(request):
         sess, user, notice, drop = await current_user(request)
@@ -654,6 +677,8 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     app.router.add_post("/api/admin/site", admin_site)
     app.router.add_post("/api/admin/donate-item", admin_donate_item)
     app.router.add_post("/api/admin/donate-item/delete", admin_donate_delete)
+    app.router.add_get("/supporters", supporters_page)
+    app.router.add_get("/supporters/av/{token}", supporter_avatar)
     app.router.add_get("/album", albums_page)
     app.router.add_get("/album/{code}", album_page)
     app.router.add_post("/api/gallery/heart", gallery_heart)
