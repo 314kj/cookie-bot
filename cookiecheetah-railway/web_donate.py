@@ -406,25 +406,22 @@ def _day_hero(on: bool, sn: dict, bar: dict, e) -> str:
         if int(sn.get("carry_out") or 0) > 0:
             carry.append(f"เกินเป้ามา {_n(sn['carry_out'])} บาท ทบไปเป็นทุนตั้งต้นของซีซันหน้า")
         p = min(100.0, pct)
-        # ป้าย % อยู่ในหลอดเมื่อหลอดยาวพอ ไม่งั้นย้ายออกมาข้างนอก (ตัวเลขน้อยๆ จะได้ไม่ถูกตัด)
-        # หลอดเกือบเต็ม: หยุดป้ายไว้ที่ 88% ไม่งั้นไปทับเลขเป้าที่ปลายหลอด
-        inside = p >= 16
-        at = min(p, 88.0) if inside else p
-        pct_lbl = (f"<span class='track__pct{'' if inside else ' track__pct--out'}' "
-                   f"style='inset-inline-start:{at:.2f}%;translate:{'-115%' if inside else '10%'} 0'>"
-                   f"{pct:.0f}%</span>")
+        # ป้าย % เป็นหมุดลอยเหนือปลายส่วนที่ได้มาแล้ว (ไม่ซ้อนบนหลอด ไม่ชนส่วนของคุณหรือเลขเป้า)
+        # ปลายทั้งสองข้างหยุดที่ 7% / 93% ไม่ให้หมุดล้นขอบหลอด
+        at = min(max(p, 7.0), 93.0)
+        pct_lbl = f"<span class='gauge__pin' style='inset-inline-start:{at:.2f}%'>{pct:.0f}%</span>"
         people = int(sn.get("people") or 0)
         tail = (f"<span>เหลืออีก <b class='num'>{_n(bar.get('left'))}</b> ฿"
                 + (f" · คนช่วยแล้ว <b class='num'>{people:,}</b> คน" if people else "") + "</span>"
                 if int(bar.get("left") or 0) > 0 else "<span>ครบเป้าของซีซันนี้แล้ว</span>")
         gauge = (
-            "<div class='gauge'><div class='track' role='img' "
+            f"<div class='gauge'>{pct_lbl}<div class='track' role='img' "
             f"aria-label='ได้มาแล้ว {_n(bar.get('have'))} จาก {_n(bar.get('total'))} บาท "
             f"คิดเป็น {pct:.0f} เปอร์เซ็นต์'>"
             f"<div class='track__have' style='width:{p:.2f}%'></div>"
             f"<div class='track__you' id='you' style='inset-inline-start:{p:.2f}%;"
             f"width:{max(0.0, 100 - pct):.2f}%'></div>"
-            f"{pct_lbl}<span class='track__goal'>{_n(bar.get('total'))} ฿</span></div>"
+            f"<span class='track__goal'>{_n(bar.get('total'))} ฿</span></div>"
             f"<p class='gauge__under'><span>ได้มาแล้ว <b class='num'>{_n(bar.get('have'))}</b> ฿</span>"
             f"{tail}</p>"
             + (f"<p class='lbl' style='margin-top:var(--s-xs)'>{' · '.join(carry)}</p>" if carry else "")

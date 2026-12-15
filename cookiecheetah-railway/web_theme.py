@@ -861,18 +861,29 @@ color:var(--brand-deep);font-family:var(--f-d);font-size:var(--t-xs);font-style:
 .hero__lede{margin-top:var(--s-sm);max-width:40ch;color:var(--ink-2)}
 .hero__row{display:flex;flex-wrap:wrap;gap:var(--s-sm);margin-top:var(--s-md)}
 /* ---------- หลอดเดียวของทั้งหน้า ---------- */
-.gauge{margin-top:var(--s-sm)}
-.track{position:relative;height:34px;border-radius:999px;background:var(--paper-3);
-border:1px solid var(--line);overflow:hidden}
-.track__have{position:absolute;inset-block:0;inset-inline-start:0;background:var(--brand-deep);
-border-radius:999px;transform-origin:left center;animation:fillup 1.5s var(--ease) both}
-.track__have::after{content:"";position:absolute;inset-block:0;inset-inline-end:0;width:14px;
-background:var(--brand-ink);opacity:.14;animation:pulse 2.4s ease-in-out 1.5s infinite}
-.track__you{position:absolute;inset-block:0;background:var(--brand);transform-origin:left center;transform:scaleX(0);
+.gauge{margin-top:var(--s-sm);position:relative;padding-top:36px}
+.track{position:relative;height:36px;border-radius:999px;background:var(--paper-3);
+border:1px solid var(--line);overflow:hidden;box-shadow:inset 0 2px 5px rgb(0 0 0/.16)}
+/* ขีด 25 / 50 / 75% จางๆ ให้อ่านว่าหลอดไปถึงไหนแล้วด้วยตา */
+.track::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+background:linear-gradient(90deg,transparent 24.8%,rgb(128 128 128/.28) 24.8% 25.2%,transparent 25.2% 49.8%,
+rgb(128 128 128/.28) 49.8% 50.2%,transparent 50.2% 74.8%,rgb(128 128 128/.28) 74.8% 75.2%,transparent 75.2%)}
+.track__have{position:absolute;inset-block:0;inset-inline-start:0;min-width:36px;z-index:1;
+background:linear-gradient(180deg,rgb(255 255 255/.3) 0,rgb(255 255 255/0) 52%),var(--brand);
+box-shadow:inset 0 -3px 0 rgb(0 0 0/.14);border-radius:999px;transform-origin:left center;animation:fillup 1.5s var(--ease) both}
+/* ส่วนของคุณ = แถบลายเฉียงโปร่ง เลื่อนช้าๆ อ่านออกทันทีว่าเป็น "ถ้าช่วยแล้วจะไปถึงตรงนี้" ไม่ใช่ยอดที่ได้มาแล้ว */
+.track__you{position:absolute;inset-block:0;z-index:1;transform-origin:left center;transform:scaleX(0);
+background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--brand) 60%,transparent) 0 10px,
+color-mix(in srgb,var(--brand) 28%,transparent) 10px 20px);background-size:28.28px 28.28px;
+box-shadow:inset 2px 0 0 var(--brand);animation:youslide 1.2s linear infinite;
 transition:transform var(--dur-l) var(--ease);border-start-end-radius:999px;border-end-end-radius:999px}
-.track__pct{position:absolute;inset-block:0;display:flex;align-items:center;font-family:var(--f-d);font-weight:700;
-font-size:1.1rem;color:var(--brand-ink);animation:fadein .5s var(--ease) 1.1s both}
-.track__pct--out{color:var(--ink)}
+@keyframes youslide{to{background-position:28.28px 0}}
+/* หมุดบอก % ลอยเหนือปลายส่วนที่ได้มาแล้ว */
+.gauge__pin{position:absolute;top:0;translate:-50% 0;padding:3px 12px;border-radius:999px;
+background:var(--ink);color:var(--paper);font-family:var(--f-d);font-weight:700;font-size:1.05rem;line-height:1.3;
+box-shadow:0 2px 0 rgb(0 0 0/.25);white-space:nowrap;animation:fadein .5s var(--ease) 1.1s both}
+.gauge__pin::after{content:"";position:absolute;inset-inline-start:50%;top:100%;translate:-50% 0;
+border:6px solid transparent;border-top-color:var(--ink);border-bottom-width:0}
 .track__goal{position:absolute;inset-block:0;inset-inline-end:var(--s-sm);display:flex;align-items:center;
 font-size:var(--t-xs);font-weight:600;color:var(--muted)}
 .gauge__under{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s-xs);margin-top:var(--s-xs);
