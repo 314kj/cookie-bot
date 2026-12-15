@@ -7012,10 +7012,18 @@ class WebShop:
                 ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip()
                 if r.status != 200 or not ctype.startswith("image/"):
                     return None
-                body = await r.content.read(WebShop.RANK_AV_MAX + 1)
+                # ต้องอ่านวนจนจบ: StreamReader.read(n) คืนแค่ก้อนที่มาถึงแล้ว (ไม่ใช่ทั้งไฟล์) → รูปขาดครึ่งแล้วเบราว์เซอร์แสดงไม่ได้
+                chunks, size = [], 0
+                async for chunk in r.content.iter_chunked(65536):
+                    size += len(chunk)
+                    if size > WebShop.RANK_AV_MAX:
+                        return None
+                    chunks.append(chunk)
+                body = b"".join(chunks)
         except Exception:  # noqa: BLE001 — รูปไม่ขึ้นไม่ใช่เรื่องใหญ่ หน้าเว็บขึ้นคุกกี้แทน
+            log.warning("ดึงรูปโปรไฟล์หน้าอันดับไม่ได้", exc_info=True)
             return None
-        if len(body) > WebShop.RANK_AV_MAX:
+        if not body:
             return None
         WebShop._rank_av_img[token] = (now, body, ctype)
         return body, ctype
