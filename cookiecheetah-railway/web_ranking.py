@@ -16,6 +16,9 @@ from web_art import cookie, px
 from web_pixel import px_art
 from web_ui import notices, shell, win
 
+# Pie 17 ธ.ค. 2026: ปิดยอดเงินในหน้าอันดับ (โชว์แค่ลำดับ ชื่อ ยศ) · อยากเปิดคืนเปลี่ยนเป็น True
+SHOW_AMOUNT = False
+
 CSS = """
 .rk{display:grid;gap:20px;min-width:0}
 .rk > *{min-width:0}
@@ -115,6 +118,8 @@ animation:rkspin 6s linear infinite;filter:blur(6px)}
 .rk-thx svg{width:12px;height:12px;color:#E8587A;flex-shrink:0}
 .pod .rk-thx{justify-content:center;text-align:center;font-size:12.5px}
 .rkl li{grid-template-columns:42px auto 34px minmax(0,1fr) auto}
+.rk--noamt .rkl li{grid-template-columns:42px auto 34px minmax(0,1fr)}
+@media (max-width:560px){.rk--noamt .rkl li{grid-template-columns:30px auto minmax(0,1fr)}}
 @media (max-width:560px){.rkl li{grid-template-columns:30px auto minmax(0,1fr)}.rkl .rk-ms{display:none}}
 .rk__thanks{display:grid;justify-items:center;gap:8px;text-align:center;padding:6px 0}
 .rk__thanks p{margin:0;font:600 16px/1.5 var(--f-ui)}
@@ -155,6 +160,11 @@ def _chips(r: dict, badge: str, e) -> str:
     return "".join(out)
 
 
+def _amt(r: dict, cls: str) -> str:
+    """ยอดเงินรายคน · ปิดอยู่ (SHOW_AMOUNT) = ไม่ใส่อะไรเลย ไม่ซ่อนด้วย CSS เพื่อไม่ให้ยอดหลุดใน HTML"""
+    return f"<span class='{cls}'>{baht(r['amount'])}<small>บาท</small></span>" if SHOW_AMOUNT else ""
+
+
 def _thx(r: dict, e) -> str:
     """คำขอบคุณใต้ชื่อ: คนละข้อความ (ranking.thanks_map) · ไม่มี = ข้อความกลาง"""
     text = r.get("thx") or "ขอบคุณที่ช่วยเลี้ยงเซิฟ"
@@ -189,7 +199,7 @@ def _podium(rows: list, badge: str, e) -> str:
             f"<div class='pod__mas'>{_mascot(g)}</div>"
             f"{_avatar(r, e)}"
             f"<b class='pod__name'>{e(r['name'])}</b>"
-            f"<span class='pod__amt'>{baht(r['amount'])}<small>บาท</small></span>"
+            f"{_amt(r, 'pod__amt')}"
             f"<span class='pod__chips'>{_chips(r, badge, e)}</span>"
             f"{_thx(r, e)}"
             f"<span class='pod__step'>{r['rank']}</span></li>")
@@ -203,7 +213,7 @@ def _list(rows: list, badge: str, e) -> str:
             f"<li class='rk-rev' style='--d:{min(n, 4) * 0.05:.2f}s'><span class='rk-no'>{r['rank']}</span>"
             f"{_avatar(r, e)}{_mascot(r['rank'])}"
             f"<span class='rk-who'><b>{e(r['name'])}</b><span>{_chips(r, badge, e)}</span>{_thx(r, e)}</span>"
-            f"<span class='rk-amt'>{baht(r['amount'])}<small>บาท</small></span></li>")
+            f"{_amt(r, 'rk-amt')}</li>")
     return f"<ol class='rkl'>{''.join(items)}</ol>" if items else ""
 
 
@@ -247,8 +257,8 @@ def render_ranking(data: dict, meta: dict, user: dict = None, csrf: str = "", lo
             f"{e(m['label'])}</a></li>" for m in data["months"])
         months = f"<ul class='rk__months' aria-label='เลือกเดือน'>{chips}</ul>"
     span = e(data.get("month_label") or "") if view == "month" else "ตลอดกาล"
-    summary = (f"<p class='rk__sum'><span>ช่วง <b>{span}</b></span>"
-               f"<span>รวม <b>{baht(data.get('total') or 0)}</b> บาท</span>"
+    total = f"<span>รวม <b>{baht(data.get('total') or 0)}</b> บาท</span>" if SHOW_AMOUNT else ""
+    summary = (f"<p class='rk__sum'><span>ช่วง <b>{span}</b></span>{total}"
                f"<span>จาก <b>{int(data.get('people') or 0):,}</b> คน</span></p>") if rows else ""
     head = (f"<p class='rk__lead'>ขอบคุณทุกคนที่ช่วยเลี้ยงเซิฟ Cookie Cheetah ยอดทุกบาทเอาไปจ่ายค่าเซิฟจริง</p>"
             f"{tabs}{months}{summary}")
@@ -276,5 +286,5 @@ def render_ranking(data: dict, meta: dict, user: dict = None, csrf: str = "", lo
 
     title = "อันดับผู้สนับสนุน · " + (meta.get("title") or "Cookie Shop")
     return shell(active="supporters", title=title, user=user, meta=meta, login=login, editor=False,
-                 main=f"<div class='rk'>{''.join(main)}</div>", rail="", cats=[], state={"csrf": csrf},
+                 main=f"<div class='rk{'' if SHOW_AMOUNT else ' rk--noamt'}'>{''.join(main)}</div>", rail="", cats=[], state={"csrf": csrf},
                  page_js=JS, nonce=nonce, notice_html=notices(meta, notice), extra_css=CSS)
