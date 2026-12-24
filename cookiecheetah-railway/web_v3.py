@@ -356,9 +356,9 @@ def render_tier(meta: dict, *, tier_live: bool, rev: str = "", **kw) -> str:
             "<p class='sub'>เลือกตามสกิลที่ถนัด แล้วกดรูปอาวุธเพื่อดูสูตรและค่าพลัง</p></div></section><div class='tabs big' id='tty'></div>"
             f"<div class='flt'><label class='sr1'>{SEARCH}<input id='tq' type='search' placeholder='ค้นหาชื่ออาวุธ' aria-label='ค้นหาชื่ออาวุธ'></label>"
             "<label class='tk'><input type='checkbox' data-tk='craft'>คราฟต์ได้</label><label class='tk'><input type='checkbox' data-tk='fix'>ซ่อมได้</label>"
-            "<label class='tk'><input type='checkbox' data-tk='drop'>หาในแมพได้</label><label class='sl'>ตระกูล<select id='tf'></select></label>"
+            "<label class='tk'><input type='checkbox' data-tk='drop'>หาในแมพได้</label><label class='tk cmpt'><input type='checkbox' id='tapc'>กดรูปเพื่อเทียบ</label><label class='sl'>ตระกูล<select id='tf'></select></label>"
             "<label class='sl'>เรียง<select id='ts'><option value='h'>แรงสุดก่อน</option><option value='u'>ทนสุดก่อน</option></select></label></div>"
-            "<p class='cnt' id='tn' role='status'></p><div class='tgr'><div id='tm'></div><aside class='pan' id='td'></aside></div>"
+            "<p class='cnt' id='tn' role='status'></p><div class='tgr'><div id='tm'></div><aside class='pan' id='td'></aside></div><div class='tray' id='tray' hidden></div>"
             f"<p class='crd'>{_e(web_weapons.CREDIT)}</p>")
     d = web_weapons.load()
     return page("tier", "Tier อาวุธ", body, {"items": d["items"], "types": d["types"], "mats": web_weapons.MATS, "rev": rev},
