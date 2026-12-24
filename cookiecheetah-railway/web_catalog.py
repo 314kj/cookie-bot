@@ -33,6 +33,8 @@ POST /api/donate/check      เช็คกับ Stripe ว่าจ่าย�
 POST /api/donate/cancel     ยกเลิกออเดอร์ตัวเอง (ปิดบิลที่ Stripe ก่อน)
 GET  /img/<ไฟล์>     รูปของ / รูปที่อัปบนเว็บ (เก็บใน Volume)
 GET  /a/<ไฟล์>       รูปประกอบในตัว (โลโก้ ไทล์ สติกเกอร์ แบนเนอร์ — assets/web)
+GET  /updates        Patch Update · ?v=tier = Tier อาวุธ (ร่างเห็นเฉพาะคนแก้ร้าน) · POST /api/admin/updates เขียน/เปิด-ซ่อน
+GET  /v3/<ไฟล์>      CSS/JS ของหน้าชุดใหม่ (web_v3.py) · หน้าแก้ไขของแอดมินคือหน้าเดิม เปิดด้วย ?edit=1
 GET  /report         หน้าแจ้งปัญหา (ส่ง console.txt รับเลขคิว เช็คคำตอบ) · API อยู่ใน web_report.py
 GET  /health         ให้ Railway เช็คว่าบอทยังอยู่
 
@@ -65,14 +67,16 @@ from urllib.parse import urlencode
 
 from aiohttp import web
 
-from web_donate import render_donate, render_donate_items
+from web_donate import render_donate_items
 from web_gacha import render_hub, render_machine
 import web_report
 from web_gallery import STRIP_CSS, STRIP_JS, render_album, render_albums, strip_html
 from ranking import TOKEN_RE as RANK_TOKEN_RE
-from web_ranking import render_ranking
 from web_season import render_season
 from web_ui import render_page
+from web_updates import render_updates
+import updates
+import web_v3 as v3
 
 log = logging.getLogger("cookiebot.web")
 
@@ -97,7 +101,7 @@ SESSION_COOKIE = "cc_sess"
 OAUTH_COOKIE = "cc_oauth"
 SESSION_DAYS = 7
 AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
-NEXT_PAGES = ("/", "/donate", "/season", "/gacha", "/album")  # ล็อกอินเสร็จกลับหน้าเดิม (เฉพาะหน้าในนี้ กันพาไปเว็บอื่น)
+NEXT_PAGES = ("/", "/donate", "/season", "/gacha", "/album", "/updates", "/supporters", "/report")  # ล็อกอินเสร็จกลับหน้าเดิม (เฉพาะหน้าในนี้ กันพาไปเว็บอื่น)
 GACHA_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-]{1,23}$")
 NEXT_GACHA_RE = re.compile(r"^/(gacha|album)/[A-Za-z0-9][A-Za-z0-9_\-]{1,23}$")
 
@@ -208,9 +212,25 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
             resp.del_cookie(SESSION_COOKIE, path="/")
         return resp
 
+    def look(sess, user, notice, nonce):
+        """ค่าที่ทุกหน้าของชุดใหม่ใช้เหมือนกัน"""
+        return dict(user=user, csrf=sess["c"] if user else "", login=backend.login_enabled(), notice=notice, nonce=nonce)
+
+    def page_meta():
+        return dict(backend.page_meta(), donate_on=backend.donate_enabled())
+
+    def editing(request, user) -> bool:
+        """?edit=1 ของคนแก้ร้าน = เปิดหน้าแก้ไขเดิม"""
+        return bool(user and user.get("editor")) and request.query.get("edit") == "1"
+
     async def index(request):
         sess, user, notice, drop = await current_user(request)
         nonce = secrets.token_urlsafe(12)
+        if not editing(request, user):
+            uid = int(user["id"]) if user else 0
+            page = v3.render_home(backend.catalog(), page_meta(), albums=backend.gallery_strip(uid, False),
+                                  wheel_open=backend.wheel_view(uid)["open"] if uid else True, **look(sess, user, notice, nonce))
+            return html_page(page, nonce, drop)
         admin_items = backend.admin_catalog() if user and user.get("editor") else None
         editor = admin_items is not None
         gal = strip_html(backend.gallery_strip(int(user["id"]) if user else 0, editor), editor)
@@ -226,13 +246,47 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         sess, user, notice, drop = await current_user(request)
         nonce = secrets.token_urlsafe(12)
         uid = int(user["id"]) if user else 0
-        orders = backend.donate_orders(uid) if uid else []
-        admin_items = backend.donate_admin_catalog() if user and user.get("editor") else None
-        args = dict(user=user, csrf=sess["c"] if user else "", login=backend.login_enabled(), notice=notice,
-                    nonce=nonce, orders=orders, enabled=backend.donate_enabled(), admin_items=admin_items)
-        page = render_donate(backend.donate_catalog(), backend.donate_meta(), season=backend.season_public(),
-                             me=backend.season_me(uid) if uid else None, **args)
+        page = v3.render_donate(backend.donate_catalog(), page_meta(), orders=backend.donate_orders(uid) if uid else [],
+                                enabled=backend.donate_enabled(), season=backend.season_public(),
+                                me=backend.season_me(uid) if uid else None, **look(sess, user, notice, nonce))
         return html_page(page, nonce, drop)
+
+    async def updates_page(request):
+        sess, user, notice, drop = await current_user(request)
+        nonce = secrets.token_urlsafe(12)
+        data, q, ed = backend.updates_data(), request.query, bool(user and user.get("editor"))
+        if editing(request, user):
+            page = render_updates(data, page_meta(), editor=True, pick=q.get("p", ""), view=q.get("v", ""), **look(sess, user, notice, nonce))
+            return html_page(page, nonce, drop)
+        seen, rev = updates.visible(data, ed), updates.rev(data) if ed else ""
+        if q.get("v") == "tier" and seen["tier"]:
+            page = v3.render_tier(page_meta(), tier_live=bool(data.get("tier")), rev=rev, **look(sess, user, notice, nonce))
+        elif q.get("v") == "tier" or (not seen["patches"] and seen["tier"]):
+            return redirect("/updates?v=tier" if seen["tier"] else "/updates")
+        else:
+            page = v3.render_patch(seen, page_meta(), pick=q.get("p", ""), rev=rev, **look(sess, user, notice, nonce))
+        return html_page(page, nonce, drop)
+
+    async def admin_updates(request):
+        sess, bad = guard(request)
+        if bad:
+            return bad
+        data = await read_json(request, 64 * 1024 - 1)
+        if data is None:
+            return no_store(web.json_response({"ok": False, "error": "ข้อความยาวเกินไป แบ่งเป็นหลายเรื่องแล้วลองใหม่"}, status=400))
+        return await run_admin(backend.admin_updates(int(sess["u"]), data))
+
+    async def report_chrome(request, raw, nonce):
+        _, user, _, _ = await current_user(request)
+        return v3.report_page(raw, page_meta(), user, backend.login_enabled(), nonce)
+
+    async def v3_file(request):
+        name = request.match_info["name"]
+        if name not in v3.FILES:
+            raise web.HTTPNotFound()
+        return web.FileResponse(v3.ASSETS / name, headers={
+            "Content-Type": v3.FILES[name] + "; charset=utf-8", "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "public, max-age=31536000, immutable" if request.query.get("v") else "no-cache"})
 
     async def donate_items_page(request):
         """หน้าจัดรายการ Donate ของคนแก้ร้าน (T-252 — แทน ?classic=1 ที่เลิกใช้แล้ว)"""
@@ -265,8 +319,7 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         nonce = secrets.token_urlsafe(12)
         meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
         data = backend.ranking_public(request.query.get("view", ""), request.query.get("m", ""))
-        page = render_ranking(data, meta, user=user, csrf=sess["c"] if user else "", login=backend.login_enabled(),
-                              notice=notice, nonce=nonce)
+        page = v3.render_supporters(data, meta, **look(sess, user, notice, nonce))
         return html_page(page, nonce, drop)
 
     async def supporter_avatar(request):
@@ -285,6 +338,11 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         editor = bool(user and user.get("editor"))
         nonce = secrets.token_urlsafe(12)
         meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        if not editing(request, user):
+            uid = int(user["id"]) if user else 0
+            strip = backend.gallery_strip(uid, editor)
+            album = backend.gallery_album(strip[0]["code"], uid, editor) if strip else None
+            return html_page(v3.render_album(strip, album, meta, **look(sess, user, notice, nonce)), nonce, drop)
         page = render_albums(backend.gallery_strip(int(user["id"]) if user else 0, editor), meta, user=user,
                              csrf=sess["c"] if user else "", login=backend.login_enabled(), notice=notice,
                              nonce=nonce, editor=editor)
@@ -301,6 +359,9 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
             return redirect("/album")
         nonce = secrets.token_urlsafe(12)
         meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        if not editing(request, user):
+            strip = backend.gallery_strip(int(user["id"]) if user else 0, editor)
+            return html_page(v3.render_album(strip, album, meta, **look(sess, user, notice, nonce)), nonce, drop)
         page = render_album(album, meta, user=user, csrf=sess["c"] if user else "",
                             login=backend.login_enabled(), notice=notice, nonce=nonce, editor=editor)
         return html_page(page, nonce, drop)
@@ -328,6 +389,11 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         nonce = secrets.token_urlsafe(12)
         editor = bool(user and user.get("editor"))
         meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        if not editing(request, user):
+            hub = backend.gacha_hub(editor)
+            top = next((m for m in hub if m["open"]), hub[0] if hub else None)
+            m = backend.gacha_view(top["code"], int(user["id"]) if user else 0, editor) if top else None
+            return html_page(v3.render_gacha(hub, m, meta, **look(sess, user, notice, nonce)), nonce, drop)
         page = render_hub(backend.gacha_hub(editor), meta, user=user, csrf=sess["c"] if user else "",
                           login=backend.login_enabled(), notice=notice, nonce=nonce, editor=editor,
                           picks=backend.gacha_pick_list() if editor else None)
@@ -344,6 +410,8 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
             return redirect("/gacha")
         nonce = secrets.token_urlsafe(12)
         meta = dict(backend.page_meta(), donate_on=backend.donate_enabled())
+        if not editing(request, user):
+            return html_page(v3.render_gacha(backend.gacha_hub(editor), m, meta, **look(sess, user, notice, nonce)), nonce, drop)
         page = render_machine(m, meta, user=user, csrf=sess["c"] if user else "",
                               login=backend.login_enabled(), notice=notice, nonce=nonce, editor=editor,
                               picks=backend.gacha_pick_list() if editor else None)
@@ -523,8 +591,8 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
             status, body = 500, {"ok": False, "error": "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง"}
         return no_store(web.json_response(body, status=status))
 
-    async def read_json(request):
-        if request.content_type != "application/json" or (request.content_length or 0) > 16 * 1024:
+    async def read_json(request, limit=16 * 1024):
+        if request.content_type != "application/json" or (request.content_length or 0) > limit:
             return None
         try:
             data = json.loads(await request.text())
@@ -699,6 +767,9 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     app.router.add_post("/api/admin/site", admin_site)
     app.router.add_post("/api/admin/donate-item", admin_donate_item)
     app.router.add_post("/api/admin/donate-item/delete", admin_donate_delete)
+    app.router.add_get("/updates", updates_page)
+    app.router.add_post("/api/admin/updates", admin_updates)
+    app.router.add_get("/v3/{name}", v3_file)
     app.router.add_get("/supporters", supporters_page)
     app.router.add_get("/supporters/av/{token}", supporter_avatar)
     app.router.add_get("/album", albums_page)
@@ -720,7 +791,7 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
     for name in ("checkout", "pay", "check", "cancel"):
         app.router.add_post(f"/api/donate/{name}", donate_action(f"donate_{name}"))
     if getattr(backend, "reports", None) is not None:  # หน้าแจ้งปัญหา /report (web_report.py)
-        web_report.add_routes(app, backend.reports, session_of=session_of)
+        web_report.add_routes(app, backend.reports, session_of=session_of, chrome=report_chrome)
     app.router.add_get("/img/{name}", image)
     app.router.add_get("/a/{name}", static)
     app.router.add_get("/health", health)

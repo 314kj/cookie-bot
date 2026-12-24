@@ -46,6 +46,7 @@ import gacha
 import member_roles
 import ranking
 import season
+import updates
 import web_catalog
 import web_report
 import presence as presence_mod
@@ -6083,6 +6084,12 @@ def web_item(i, now: datetime) -> dict:
     }
 
 
+def web_updates_flags() -> dict:
+    """เมนู Patch Update / Tier อาวุธ โชว์ให้ผู้เล่นเมื่อแอดมินเปิดแล้วเท่านั้น"""
+    data = updates.load(db.setting("web:updates"))
+    return {"updates_on": any(p.get("live") for p in data["patches"]), "tier_on": bool(data.get("tier"))}
+
+
 def web_page_data():
     now = datetime.now(timezone.utc)
     items = [web_item(i, now) for i in db.shop_items() if item_state(i, now) != "ended"]
@@ -6100,6 +6107,7 @@ def web_page_data():
             "support_url": channel_link(cfg.ticket_channel) or "", "donate_on": bool(cfg.donate_enabled and stripe),
             "gacha_on": bool(db.gacha_machines(("open", "closed"))),
             "gallery_on": bool(db.gallery_albums(open_only=True)),
+            **web_updates_flags(),
             "beta_on": bool(cfg.beta_open)}
     return items, meta
 
@@ -7645,6 +7653,10 @@ class WebShop:
         now = datetime.now(timezone.utc)
         owned = WebShop._owned_codes(uid)
         tiers = WebShop._gacha_tiers(m["id"], now, owned)
+        if not editor:  # น้ำหนักของแต่ละชิ้นในชั้นเป็นค่าตั้งของแอดมิน ไม่ส่งให้หน้าผู้เล่น (โอกาสรายชั้นยังโชว์ครบ)
+            for t in tiers:
+                for p in t["prizes"]:
+                    p.pop("weight", None)
         machine = dict(m)
         out = WebShop.gacha_card(m, now)
         out.update({
@@ -7861,6 +7873,26 @@ class WebShop:
 
     # ---------------- สมุดภาพซีซัน (T-251) ----------------
     # ไฟล์อยู่ใน Volume เดียวกับรูปของในร้าน · เสิร์ฟผ่าน /img/<ไฟล์> เส้นเดิม
+
+    # ---------------- หน้า Patch Update ----------------
+    @staticmethod
+    def updates_data() -> dict:
+        return updates.load(db.setting("web:updates"))
+
+    async def admin_updates(self, uid: int, data: dict) -> tuple:
+        """เขียน/แก้/ลบ/เปิด-ซ่อนแพตช์ (กติกาอยู่ใน updates.act)"""
+        if await self._editor(uid) is None:
+            return 403, {"ok": False, "error": "บัญชีนี้แก้หน้าเว็บไม่ได้"}
+        # ไม่มี await ระหว่างอ่านกับเขียน = คำขอสองอันพร้อมกันไม่ทับกัน
+        old = self.updates_data()
+        if str(data.get("rev") or "") != updates.rev(old):
+            return 409, {"ok": False, "error": "หน้านี้เพิ่งถูกแก้จากอีกหน้าต่าง รีเฟรชก่อนแล้วแก้ใหม่"}
+        try:
+            new, go = updates.act(old, str(data.get("action") or ""), data)
+        except updates.UpdateError as e:
+            return 400, {"ok": False, "error": str(e)}
+        db.set_setting("web:updates", updates.dump(new))
+        return 200, {"ok": True, "go": go}
 
     @staticmethod
     def gallery_on() -> bool:

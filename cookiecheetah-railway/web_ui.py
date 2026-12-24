@@ -11,6 +11,8 @@ import html
 import json
 from datetime import datetime, timedelta, timezone
 
+from pathlib import Path
+
 import web_art
 import web_i18n
 import web_pixel
@@ -583,6 +585,9 @@ def sidebar(site: dict, meta: dict, user, active: str, cats: list, editor: bool)
     if meta.get("gallery_on") or editor:
         more.append(f"<a href='/album' class='{'on' if active == 'album' else ''}'>{px('image', 24)}"
                     f"<span>สมุดภาพซีซัน</span>{'' if meta.get('gallery_on') else '<small>ยังไม่มี</small>'}</a>")
+    if meta.get("updates_on") or editor:
+        more.append(f"<a href='/updates?edit=1' class='{'on' if active == 'updates' else ''}'>{px('notification', 24)}"
+                    f"<span>Patch Update</span>{'' if meta.get('updates_on') else '<small>ร่าง</small>'}</a>")
     if meta.get("gacha_on") or editor:  # ยังไม่มีตู้ = คนทั่วไปไม่เห็น แต่คนแก้ร้านต้องเข้าไปสร้างตู้แรกได้
         more.append(f"<a href='/gacha' class='{'on' if active == 'gacha' else ''}'>{px('gift', 24)}"
                     f"<span>ตู้คุกกี้</span>{'' if meta.get('gacha_on') else '<small>ยังไม่มีตู้</small>'}</a>")
@@ -802,7 +807,10 @@ def head_html(title: str, nonce: str = "") -> str:
             f"<link rel='icon' href='{web_art.asset('cookie-64.webp')}'>"
             "<link rel='preconnect' href='https://fonts.googleapis.com'>"
             "<link href='https://fonts.googleapis.com/css2?family=Mitr:wght@400;500;600"
-            "&family=Anuphan:wght@400;500;600;700&family=VT323&display=swap' rel='stylesheet'>")
+            "&family=Anuphan:wght@400;500;600;700&family=Prompt:wght@400;500;600;700&family=VT323&display=swap' rel='stylesheet'>")
+
+
+SKIN = (Path(__file__).resolve().parent / "assets" / "v3" / "skin.css").read_text(encoding="utf-8")  # สีดำชุดเดียวกับหน้าผู้เล่น
 
 
 def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: bool, main: str, rail: str,
@@ -832,7 +840,7 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
     content_cls = "content" if rail else "content norail"
     doc = (
         head_html(title, nonce)
-        + f"<style>{CSS}{extra_css}{web_site.theme_css(site['theme'])}</style></head>"
+        + f"<style>{CSS}{extra_css}{web_site.theme_css(site['theme'])}{SKIN}</style></head>"
         # ช่องเลือกธีม/ภาษาอยู่ตรงนี้ (ลอยติดจอ) จะได้ไม่เด้งหน้ากลับบนสุดตอนกดป้ายที่อยู่ข้างล่าง
         # และ RESTORE_JS อ่านค่าที่จำไว้ก่อนหน้าจะวาด — เปลี่ยนธีมหน้าหนึ่งแล้วหน้าอื่นตามไปด้วย
         + f"<body class='{e(body_cls)}'>"
@@ -840,6 +848,7 @@ def shell(*, active: str, title: str, user, meta: dict, login: bool, editor: boo
           "<input class='vh' type='radio' name='ckTheme' id='th-dark'>"
         + web_i18n.SWITCH_INPUTS
         + f"<script{script_attr}>{RESTORE_JS}</script>"
+        + "<a class='v3back' href='/'>โหมดแอดมิน กลับไปหน้าที่ผู้เล่นเห็น</a>"
         + f"{deco_html}<div class='frame'>"
         f"{sidebar(site, meta, user, active, cats, editor)}"
         f"<div class='wrap'>{topbar(user, meta, login, active, editor, bool(cart_html))}"

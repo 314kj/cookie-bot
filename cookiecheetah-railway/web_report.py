@@ -344,7 +344,7 @@ def presence_msg(pr: dict, window: int) -> str:
             "ให้เข้าเซิฟอีกครั้งแล้วส่งตอนที่ยังออนไลน์ หรือเปิด ticket ในดิสคอร์ดแทนได้")
 
 
-def add_routes(app: web.Application, service: ReportService, session_of=None):
+def add_routes(app: web.Application, service: ReportService, session_of=None, chrome=None):
     def client_ip(request) -> str:
         # proxy ของ Railway ต่อท้ายที่อยู่จริงไว้ท้ายสุด · ตัวแรกสุดผู้ใช้ปลอมเองได้ จึงใช้ตัวท้าย
         fwd = request.headers.get("X-Forwarded-For", "")
@@ -373,12 +373,15 @@ def add_routes(app: web.Application, service: ReportService, session_of=None):
         except OSError:
             raise web.HTTPNotFound()
         nonce = secrets.token_urlsafe(12)
-        html = html.replace("<script>", f'<script nonce="{nonce}">', 1)
+        if chrome is not None:  # เมนู สี และท้ายหน้าของเว็บชุดใหม่ (web_v3.report_page)
+            html = await chrome(request, html, nonce)
+        else:
+            html = html.replace("<script>", f'<script nonce="{nonce}">')
         resp = web.Response(text=html, content_type="text/html", charset="utf-8")
         resp.headers.update({
             "Cache-Control": "no-store",
             "Content-Security-Policy": (
-                "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' "
+                "default-src 'self'; img-src 'self' data: blob: https://cdn.discordapp.com; style-src 'self' 'unsafe-inline' "
                 "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
                 f"script-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
                 "form-action 'self'"),
