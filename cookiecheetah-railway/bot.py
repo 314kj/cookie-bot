@@ -6087,7 +6087,8 @@ def web_item(i, now: datetime) -> dict:
 def web_updates_flags() -> dict:
     """เมนู Patch Update / Tier อาวุธ โชว์ให้ผู้เล่นเมื่อแอดมินเปิดแล้วเท่านั้น"""
     data = updates.load(db.setting("web:updates"))
-    return {"updates_on": any(p.get("live") for p in data["patches"]), "tier_on": bool(data.get("tier"))}
+    return {"updates_on": any(p.get("live") for p in data["patches"]), "tier_on": bool(data.get("tier")),
+            "guns_on": bool(data.get("guns"))}
 
 
 def web_page_data():

@@ -33,7 +33,7 @@ POST /api/donate/check      เช็คกับ Stripe ว่าจ่าย�
 POST /api/donate/cancel     ยกเลิกออเดอร์ตัวเอง (ปิดบิลที่ Stripe ก่อน)
 GET  /img/<ไฟล์>     รูปของ / รูปที่อัปบนเว็บ (เก็บใน Volume)
 GET  /a/<ไฟล์>       รูปประกอบในตัว (โลโก้ ไทล์ สติกเกอร์ แบนเนอร์ — assets/web)
-GET  /updates        Patch Update · ?v=tier = Tier อาวุธ (ร่างเห็นเฉพาะคนแก้ร้าน) · POST /api/admin/updates เขียน/เปิด-ซ่อน
+GET  /updates        Patch Update · ?v=tier = Tier อาวุธ · ?v=guns = Tier ปืน (ร่างเห็นเฉพาะคนแก้ร้าน) · POST /api/admin/updates เขียน/เปิด-ซ่อน
 GET  /v3/<ไฟล์>      CSS/JS ของหน้าชุดใหม่ (web_v3.py) · หน้าแก้ไขของแอดมินคือหน้าเดิม เปิดด้วย ?edit=1
 GET  /report         หน้าแจ้งปัญหา (ส่ง console.txt รับเลขคิว เช็คคำตอบ) · API อยู่ใน web_report.py
 GET  /health         ให้ Railway เช็คว่าบอทยังอยู่
@@ -261,8 +261,11 @@ def create_app(backend, images_dir: Path, static_dir: Path = None) -> web.Applic
         seen, rev = updates.visible(data, ed), updates.rev(data) if ed else ""
         if q.get("v") == "tier" and seen["tier"]:
             page = v3.render_tier(page_meta(), tier_live=bool(data.get("tier")), rev=rev, **look(sess, user, notice, nonce))
-        elif q.get("v") == "tier" or (not seen["patches"] and seen["tier"]):
-            return redirect("/updates?v=tier" if seen["tier"] else "/updates")
+        elif q.get("v") == "guns" and seen["guns"]:
+            page = v3.render_guns(page_meta(), live=bool(data.get("guns")), rev=rev, **look(sess, user, notice, nonce))
+        elif q.get("v") in ("tier", "guns") or (not seen["patches"] and (seen["tier"] or seen["guns"])):
+            to = "" if seen["patches"] else "?v=tier" if seen["tier"] else "?v=guns" if seen["guns"] else ""
+            return redirect("/updates" + to)
         else:
             page = v3.render_patch(seen, page_meta(), pick=q.get("p", ""), rev=rev, **look(sess, user, notice, nonce))
         return html_page(page, nonce, drop)

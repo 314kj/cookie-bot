@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 import web_art
 import web_donate as D
+import web_guns
 import web_weapons
 from ranking import baht as rank_baht
 from web_gacha import CASE_BODY
@@ -62,6 +63,7 @@ def _nav(page: str, meta: dict, user, login: bool, back: str) -> str:
              ("album", "/album", "สมุดภาพ", meta.get("gallery_on") or ed),
              ("patch", "/updates", "Patch Update", meta.get("updates_on") or ed),
              ("tier", "/updates?v=tier", "Tier อาวุธ", meta.get("tier_on") or ed),
+             ("guns", "/updates?v=guns", "Tier ปืน", meta.get("guns_on") or ed),
              ("donate", "/donate", "Donate", meta.get("donate_on")), ("report", "/report", "แจ้งปัญหา", True)]
     items = "".join(f"<a href='{h}'{' class=on aria-current=page' if k == page else ''}>{t}</a>" for k, h, t, on in links if on)
     if user:
@@ -208,7 +210,7 @@ def render_home(items: list, meta: dict, *, albums: list = (), wheel_open: bool 
         card("/album", ("<i class='stk'>" + "".join(f"<i><img src='{_e(s)}' alt=''></i>" for s in shots) + "</i>") if shots
              else f"<img class='mas' src='{MASCOT}' alt=''>", "สมุดภาพ", "รูปจากผู้เล่น กดหัวใจได้")
     if meta.get("updates_on") or ed:
-        card("/updates", _ic("Viking Axe", 128), "Patch Update", "มีอะไรให้เล่นในซีซันนี้")
+        card("/updates", f"<img class='mas' src='{MASCOT}' alt=''>", "Patch Update", "Cookie Slicer ตัวช่วยให้เกมลื่น")
     if meta.get("tier_on") or ed:
         card("/updates?v=tier", _ic("Buster Sword", 128), "Tier อาวุธ", "ชิ้นไหนแรงสุด")
     if len(fan) < 5:
@@ -337,11 +339,9 @@ def render_patch(data: dict, meta: dict, *, pick: str = "", rev: str = "", **kw)
                  f"<button class='go gh' type='button' data-pub='live' data-on='{0 if on else 1}'>{'ซ่อนจากผู้เล่น' if on else 'เปิดให้ผู้เล่นเห็น'}</button></div>")
     pics = "".join(_ic(r["n"], 128) for p in cur["posts"] for t in p["tables"] for r in [{"n": x[0]} for x in t["rows"]][:2])
     pics = "".join(re.findall(r"<i class='ic.*?</i>", pics)[:3])
-    tier = ("<div class='nxt'><b>อยากรู้ว่าชิ้นไหนแรงสุด</b><span>ดูอาวุธประชิดทุกชิ้นเรียงตาม Tier</span>"
-            "<a class='go gh' href='/updates?v=tier'>เปิด Tier อาวุธ</a></div>") if data["tier"] else ""
     when = f"<p class='sub'>{_e(cur['date'])}</p>" if cur.get("date") else ""
     body = (f"{draft}<section class='ptop'><div><span class='lab'>Patch Update</span><h1>{_e(cur['title'])}</h1>{when}</div>"
-            f"<div class='pic' aria-hidden='true'>{pics}</div></section>{pick_html}<div class='tabs big' id='ptabs'></div><div id='pbody'></div>{tier}")
+            f"<div class='pic' aria-hidden='true'>{pics}</div></section>{pick_html}<div class='tabs big' id='ptabs'></div><div id='pbody'></div>")
     return page("patch", cur["title"], body, {"posts": [_post(p) for p in cur["posts"]], "patch": cur["id"], "rev": rev, "tier": data["tier"]},
                 meta=meta, back="/updates", edit=f"/updates?edit=1&p={quote(cur['id'])}", **kw)
 
@@ -363,6 +363,23 @@ def render_tier(meta: dict, *, tier_live: bool, rev: str = "", **kw) -> str:
     d = web_weapons.load()
     return page("tier", "Tier อาวุธ", body, {"items": d["items"], "types": d["types"], "mats": web_weapons.MATS, "rev": rev},
                 meta=meta, back="/updates", edit="/updates?edit=1&v=tier", **kw)
+
+
+def render_guns(meta: dict, *, live: bool, rev: str = "", **kw) -> str:
+    draft = ""
+    if kw["user"] and kw["user"].get("editor"):
+        draft = (f"<div class='nxt adm'><b>{'ผู้เล่นเห็นหน้านี้แล้ว' if live else 'ร่าง ผู้เล่นยังไม่เห็น'}</b><span>แถบนี้เห็นเฉพาะแอดมิน</span>"
+                 f"<button class='go gh' type='button' data-pub='guns' data-on='{0 if live else 1}'>{'ซ่อนจากผู้เล่น' if live else 'เปิดให้ผู้เล่นเห็น'}</button></div>")
+    body = (f"{draft}<section class='ptop'><div><span class='lab'>Tier ปืน</span><h1>กระบอกไหนน่าพก</h1>"
+            "<p class='sub'>Tier เทียบกันในปืนแบบเดียวกัน ดูจากแรงต่อนัด ยิงรัว และจุกระสุน</p></div></section><div class='tabs big' id='tty'></div>"
+            f"<div class='flt'><label class='sr1'>{SEARCH}<input id='tq' type='search' placeholder='ค้นหาชื่อปืนหรือกระสุน' aria-label='ค้นหาชื่อปืนหรือกระสุน'></label>"
+            "<label class='tk'><input type='checkbox' id='tauto'>ยิงรัวได้</label><label class='tk cmpt'><input type='checkbox' id='tapc'>กดรูปเพื่อเทียบ</label>"
+            "<label class='sl'>กระสุน<select id='tf'></select></label><label class='sl'>เรียง<select id='ts'><option value='t'>ดีสุดก่อน</option><option value='h'>แรงสุดก่อน</option>"
+            "<option value='f'>ยิงรัวสุดก่อน</option><option value='g'>จุสุดก่อน</option><option value='r'>ไกลสุดก่อน</option><option value='z'>เงียบสุดก่อน</option></select></label></div>"
+            "<p class='cnt' id='tn' role='status'></p><div class='tgr'><div id='tm'></div><aside class='pan' id='td'></aside></div><div class='tray' id='tray' hidden></div>"
+            f"<p class='crd'>{_e(web_guns.CREDIT)}</p>")
+    d = web_guns.load()
+    return page("guns", "Tier ปืน", body, {"items": d["items"], "types": d["types"], "rev": rev}, meta=meta, back="/updates?v=guns", **kw)
 
 
 # ---------------------------------------------------------------- Donate

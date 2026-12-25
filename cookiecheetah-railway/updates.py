@@ -1,7 +1,7 @@
 """หน้า Patch Update — ข้อมูลและกติกา (logic ล้วน ไม่แตะฐานข้อมูล/Discord)
 
 เก็บเป็น JSON ก้อนเดียวใน settings 'web:updates' · ยังไม่เคยบันทึก = ใช้ร่างใน updates_seed.json
-{"tier": bool, "patches": [{"id", "title", "date", "live": bool, "posts": [post...]}]}   แพตช์ใหม่สุดอยู่บนสุด
+{"tier": bool, "guns": bool, "patches": [{"id", "title", "date", "live": bool, "posts": [post...]}]}   แพตช์ใหม่สุดอยู่บนสุด
 post = {"id", "topic", "title", "sum", "todo", "notes": [บรรทัด], "tables": [{"title", "head": [...], "rows": [[...]]}],
         "cover": "ชื่อรูปใน assets/web"}   หมวด news = ประกาศแผ่นเดียวแบบ blog (cover ไม่บังคับ แก้จากฟอร์มไม่ได้ แต่ไม่หายตอนแก้ข้อความ)
 หน้านี้บอกผู้เล่นว่ามีอะไรให้เล่น ไม่บอกว่าแก้อะไรมา (Pie 23 ธ.ค.)
@@ -24,14 +24,19 @@ class UpdateError(ValueError):
 
 
 def load(raw: str) -> dict:
-    if raw:
-        try:
-            data = json.loads(raw)
-            if isinstance(data, dict) and isinstance(data.get("patches"), list):
-                return data
-        except ValueError:
-            pass
-    return json.loads(SEED.read_text(encoding="utf-8"))
+    """ข้อมูลที่บันทึกไว้ · ถ้าบันทึกจากชุดเนื้อหาเก่า (v น้อยกว่าไฟล์ตั้งต้น) ใช้เนื้อหาชุดใหม่ แต่คงสถานะเปิด/ซ่อนเดิมไว้"""
+    seed = json.loads(SEED.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("patches"), list):
+        return seed
+    if data.get("v", 1) >= seed["v"]:
+        return data
+    seed.update(tier=bool(data.get("tier")), guns=bool(data.get("guns")))
+    seed["patches"][0]["live"] = any(p.get("live") for p in data["patches"])
+    return seed
 
 
 def dump(data: dict) -> str:
@@ -45,7 +50,7 @@ def rev(data: dict) -> str:
 
 def is_open(data: dict) -> bool:
     """มีอะไรให้ผู้เล่นดูไหม (ใช้โชว์/ซ่อนลิงก์ในเมนู)"""
-    return bool(data.get("tier")) or any(p.get("live") for p in data["patches"])
+    return bool(data.get("tier") or data.get("guns")) or any(p.get("live") for p in data["patches"])
 
 
 def text(v, limit: int) -> str:
@@ -114,9 +119,9 @@ def act(data: dict, action: str, d: dict) -> tuple:
     """ทำคำสั่งของแอดมินกับ data แล้วคืน (data ใหม่, หน้าที่ต้องไปต่อ) · ผิดกติกา = UpdateError (data เดิมไม่ถูกแก้)"""
     data = json.loads(json.dumps(data))
     ps = data["patches"]
-    if action == "tier":
-        data["tier"] = bool(d.get("on"))
-        return data, "/updates?v=tier"
+    if action in ("tier", "guns"):
+        data[action] = bool(d.get("on"))
+        return data, f"/updates?v={action}"
     if action == "patch":
         title = text(d.get("title"), 80)
         if not title:
@@ -157,4 +162,5 @@ def act(data: dict, action: str, d: dict) -> tuple:
 
 def visible(data: dict, editor: bool) -> dict:
     """สิ่งที่คนดูคนนี้เห็นได้: คนทั่วไปเห็นเฉพาะแพตช์ที่เปิดแล้ว"""
-    return {"tier": bool(editor or data.get("tier")), "patches": [p for p in data["patches"] if editor or p.get("live")]}
+    return {"tier": bool(editor or data.get("tier")), "guns": bool(editor or data.get("guns")),
+            "patches": [p for p in data["patches"] if editor or p.get("live")]}
