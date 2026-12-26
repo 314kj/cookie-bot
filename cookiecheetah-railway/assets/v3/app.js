@@ -246,6 +246,21 @@ if(PG==='donate'){
   if(o&&o.step>=2)done(o);else{toast('กำลังเช็คยอดกับระบบจ่ายเงิน');let k=0;(async function tick(){const r=await post('/api/donate/check',{id:pid}),x=r.d&&r.d.order;if(r.kind==='reload')return;if(x&&x.step>=2){location.href=location.pathname+'?paid='+pid;return}if(++k>=12)return toast('ยังไม่เห็นยอด ถ้าจ่ายแล้วรอสักครู่ แล้วกดเช็คสถานะที่รายการล่าสุด');setTimeout(tick,4000)})()}}
 }
 
+/* ---------- คลิปหน้าแรก: เล่นวนเองแบบเงียบ (เบราว์เซอร์ไม่ให้เปิดเสียงเอง) · จำระดับเสียง ไม่จำว่าเปิดเสียงไว้ ---------- */
+if(S.clip&&$('#vv')){
+ const v=$('#vv'),box=$('#vd'),vr=$('#vr'),mq=matchMedia('(max-width:640px)'),L=S.clip[EN?'en':'th'],saved=store.get('cc-vol');
+ let vol=saved>0&&saved<=1?saved:.5,want=!calm,seen=false;
+ const src=()=>{const t=v.currentTime,k=mq.matches?2:0;v.poster=L[k+1];if(seen){v.src=L[k];if(t)v.currentTime=t}};
+ const lab=(b,t)=>b.setAttribute('aria-label',t);
+ const ui=()=>{const m=v.muted||!v.volume;box.classList.toggle('off',v.paused);box.classList.toggle('mut',m);$('#vt').textContent=m?'เปิดเสียง':'ปิดเสียง';lab($('#vm'),m?'เปิดเสียง':'ปิดเสียง');lab($('#vs'),v.paused?'เล่นคลิป':'หยุดคลิป');vr.value=m?0:Math.round(v.volume*100);vr.style.setProperty('--v',vr.value+'%')};
+ const play=()=>{if(!seen){seen=true;src()}const p=v.play();if(p)p.catch(ui)};
+ const toggle=()=>{want=v.paused;want?play():v.pause()},sound=x=>{if(x>0){vol=x;store.set('cc-vol',x);v.volume=x}v.muted=!(x>0);ui()};
+ v.volume=vol;if(Math.abs(v.volume-vol)>.01)vr.hidden=true; /* iPhone ปรับเสียงได้ที่ปุ่มข้างเครื่องเท่านั้น */
+ src();ui();mq.addEventListener('change',()=>{src();if(want&&seen)play()});['play','pause','volumechange'].forEach(e=>v.addEventListener(e,ui));
+ v.onclick=$('#vp').onclick=$('#vs').onclick=toggle;$('#vm').onclick=()=>{const m=v.muted||!v.volume;sound(m?vol:0);if(m&&v.paused){want=true;play()}};vr.oninput=()=>{sound(vr.value/100);if(+vr.value&&v.paused){want=true;play()}};
+ new IntersectionObserver(x=>{const on=x[x.length-1].isIntersecting;if(on&&want)play();else if(!on)v.pause()},{threshold:.25}).observe(v);
+}
+
 /* ---------- ปุ่มทั้งหน้า ---------- */
 function on(map){Object.assign(on.m||(on.m={}),map)}
 document.addEventListener('click',e=>{const b=e.target.closest('button,a');if(!b||busy&&b.closest('dialog'))return;const d=b.dataset;

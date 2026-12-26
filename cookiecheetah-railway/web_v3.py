@@ -194,6 +194,15 @@ SCENE = D.SCENE_SVG.format(alt="ห้องคนดูแลเซิฟตอ
 
 # ---------------------------------------------------------------- ร้านคุกกี้
 
+CLIP = {k: [web_art.asset(f"clip{'-tall' if t else ''}-{k}.{x}") for t in (0, 1) for x in ("mp4", "webp")] for k in ("th", "en")}
+CLIP_BOX = (  # คลิปแนะนำเซิฟ: app.js เลือกไฟล์ตามภาษา/ขนาดจอ แล้วค่อยโหลดตอนเลื่อนมาใกล้
+    "<section class='vd' id='vd' aria-label='คลิปแนะนำ Cookie Cheetah'><div class='vx'><video id='vv' muted loop playsinline preload='none' tabindex='-1'></video>"
+    "<button class='vp' id='vp' type='button' aria-label='เล่นคลิป'><svg viewBox='0 0 24 24'><path d='M8 5l11 7-11 7z'/></svg></button></div>"
+    "<div class='vc'><button id='vs' type='button' aria-label='หยุดคลิป'><svg viewBox='0 0 24 24'><path class='pa' d='M8 5v14M16 5v14'/><path class='pl1' d='M8 5l11 7-11 7z'/></svg></button>"
+    "<button id='vm' type='button' aria-label='เปิดเสียง'><svg viewBox='0 0 24 24'><path d='M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z'/><path class='so' d='M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11'/><path class='sx' d='M16 9.500l5 5M21 9.500l-5 5'/></svg><span id='vt'>เปิดเสียง</span></button>"
+    "<input id='vr' type='range' min='0' max='100' step='5' aria-label='ระดับเสียง'></div></section>")
+
+
 def render_home(items: list, meta: dict, *, albums: list = (), wheel_open: bool = True, **kw) -> str:
     user = kw["user"]
     ed = bool(user and user.get("editor"))
@@ -225,7 +234,7 @@ def render_home(items: list, meta: dict, *, albums: list = (), wheel_open: bool 
         "<section class='hero'><div class='orb'><div class='ring0' style='width:472px;height:472px'></div>"
         "<div class='ring0' style='width:564px;height:564px'></div><div class='spin'></div>"
         f"<button class='ck0' id='wh' type='button'><img src='{MASCOT}' alt=''><span class='wt' id='wt'></span><b class='wn' id='wn' hidden></b></button></div>"
-        "<div class='pan' id='hp'></div></section></div><div class='jr' id='trail'></div>"
+        "<div class='pan' id='hp'></div></section></div><div class='jr' id='trail'></div>" + CLIP_BOX +
         "<div id='newb'>" + _hd("ของมาใหม่") + "<div class='caps'></div></div>" + CRUMB
         + _hd("เลือกของที่อยากได้", "กดชื่อของเพื่อดูรายละเอียดก่อนแลก", 3, "shop")
         + f"<div class='flt'><label class='sr1'>{SEARCH}<input id='sq' type='search' placeholder='ค้นหาของในร้าน' aria-label='ค้นหาของในร้าน'></label>"
@@ -235,7 +244,7 @@ def render_home(items: list, meta: dict, *, albums: list = (), wheel_open: bool 
         "<div class='shop'><div id='list'></div><aside class='pan' id='sp'></aside></div>" + CRUMB
         + _hd("เข้าเกมไปรับของ", "แลกแล้วไปกดรับในเกมได้เลย ไม่ต้องรีบ", 4, "recv") + "<div class='rcv' id='rv'></div>"
         + _hd("ไปต่อที่ไหนดี") + f"<div class='fan'>{cards}</div>")
-    data = {"items": [_item(i) for i in items], "cats": meta.get("cat_info") or {}, "wheel": bool(wheel_open)}
+    data = {"items": [_item(i) for i in items], "cats": meta.get("cat_info") or {}, "wheel": bool(wheel_open), "clip": CLIP}
     return page("home", "ร้านคุกกี้", body, data, meta=meta, back="/", edit="/?edit=1", **kw)
 
 
